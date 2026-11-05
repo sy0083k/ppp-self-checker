@@ -333,3 +333,18 @@ def test_seosan_catalog_cites_ordinance_articles() -> None:
     effects = {option.code: option.effect for option in catalog.exception_reason_options}
     assert effects["below_minimum_lot_area"] == "skip_deliberation"
     assert effects["court_judgment"] == "exclude_all"
+
+
+def test_seosan_catalog_follows_act_article_16() -> None:
+    catalog = loader.load_catalog("SEOSAN")
+    laws = {item.label: item.laws for item in catalog.source_rule_items}
+
+    assert not any("감면" in label for label in laws)
+    fee_item = next(label for label in laws if label.startswith("사용료(대부료) 면제"))
+    assert laws[fee_item] == ["공유재산 및 물품 관리법 제16조제2항제5호"]
+    plan_ground = "공유재산 및 물품 관리법 제16조제2항제1호(관리계획 대상인 경우)"
+    assert plan_ground in laws["공유재산의 취득"]
+    assert plan_ground in laws["공유재산의 처분"]
+    plan_change_items = [item for item in catalog.source_rule_items if item.group == "plan_change"]
+    assert all("공유재산 및 물품 관리법 제16조제2항제1호" in item.laws for item in plan_change_items)
+    assert not any("제16조제2항제3호" in law for item in catalog.source_rule_items for law in item.laws)
