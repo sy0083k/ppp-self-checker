@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react'
 import {
   createDiagnosis,
   evaluateDiagnosis,
+  getAppConfig,
   getDiagnosis,
   listExceptionReasonOptions,
   listDiagnoses,
@@ -9,8 +10,15 @@ import {
   listSourceRuleItems,
   saveAnswers
 } from './api'
-import type { DiagnosisCase, DiagnosisDecision, ExceptionReasonOption, RuleProfile, SourceRuleItem } from './types'
-import { isPropertyRelatedSourceItem } from './ruleCatalog'
+import type {
+  AppConfig,
+  DiagnosisCase,
+  DiagnosisDecision,
+  ExceptionReasonOption,
+  RuleProfile,
+  SampleCase,
+  SourceRuleItem
+} from './types'
 
 const decisionOptions: DiagnosisDecision[] = [
   '심의/관리계획 제외',
@@ -20,14 +28,23 @@ const decisionOptions: DiagnosisDecision[] = [
   '심의 비대상'
 ]
 
+const DEMO_MANAGER_NAME = '가상 담당자'
+const DEMO_ADMIN_PHONE = '000-0000'
+
 function toNumberOrZero(value: string): number {
   const n = Number(value)
   if (!Number.isFinite(n) || n < 0) return 0
   return n
 }
 
-function isSimplePropertyItem(item: string): boolean {
-  return item === '공유재산의 취득' || item === '공유재산의 처분'
+// 빈 칸을 0으로 바꾸지 않고 서버 검증에 맡겨 입력 누락을 알린다.
+function toNumberOrNull(value: string): number | null {
+  const trimmed = value.trim()
+  return trimmed === '' ? null : Number(trimmed)
+}
+
+function errorMessageOf(error: unknown): string {
+  return error instanceof Error ? error.message : '요청을 처리하지 못했습니다.'
 }
 
 function formatKstDate(value: string): string {
@@ -60,40 +77,39 @@ function getAnswerValue(caseInfo: DiagnosisCase | null, questionCode: string): u
 }
 
 function buildAnswerPayloadFromSelections(input: {
-  selectedRuleItemLabel: string
+  selectedRuleItem: SourceRuleItem
   exceptionReasonCode: string
   amountWonInput: string
   areaSqmInput: string
 }): Array<{ question_code: string; value: unknown }> {
-  const exceptionEnabled = isPropertyRelatedSourceItem(input.selectedRuleItemLabel)
-  const hasLegalException = exceptionEnabled && input.exceptionReasonCode !== 'none'
-  const useNumericInputs = isSimplePropertyItem(input.selectedRuleItemLabel)
+  const isTransaction = input.selectedRuleItem.transaction !== null
 
   return [
-    { question_code: 'selected_rule_item', value: input.selectedRuleItemLabel },
-    { question_code: 'exception_reason_code', value: input.exceptionReasonCode },
-    { question_code: 'exception_reason_enabled', value: exceptionEnabled },
-    { question_code: 'has_legal_exception', value: hasLegalException },
-    { question_code: 'amount_won', value: useNumericInputs ? toNumberOrZero(input.amountWonInput) : 0 },
-    { question_code: 'area_sqm', value: useNumericInputs ? toNumberOrZero(input.areaSqmInput) : 0 }
+    { question_code: 'selected_rule_item', value: input.selectedRuleItem.label },
+    { question_code: 'exception_reason_code', value: isTransaction ? input.exceptionReasonCode : 'none' },
+    { question_code: 'amount_won', value: isTransaction ? toNumberOrNull(input.amountWonInput) : 0 },
+    { question_code: 'area_sqm', value: isTransaction ? toNumberOrNull(input.areaSqmInput) : 0 }
   ]
 }
 
 function App() {
-  const [department, setDepartment] = useState('재산관리과')
-  const [projectName, setProjectName] = useState('000사업')
-  const [managerName, setManagerName] = useState('홍길동')
-  const [adminPhone, setAdminPhone] = useState('9999')
+  const [department, setDepartment] = useState('')
+  const [projectName, setProjectName] = useState('')
+  const [managerName, setManagerName] = useState('')
+  const [adminPhone, setAdminPhone] = useState('')
 
   const [caseInfo, setCaseInfo] = useState<DiagnosisCase | null>(null)
   const [profiles, setProfiles] = useState<RuleProfile[]>([])
   const [sourceRuleItems, setSourceRuleItems] = useState<SourceRuleItem[]>([])
   const [exceptionReasonOptions, setExceptionReasonOptions] = useState<ExceptionReasonOption[]>([])
-  const [sourceRuleItemsError, setSourceRuleItemsError] = useState<string | null>(null)
-  const [exceptionReasonOptionsError, setExceptionReasonOptionsError] = useState<string | null>(null)
   const [list, setList] = useState<DiagnosisCase[]>([])
   const [decisionFilter, setDecisionFilter] = useState('')
+  const [departmentFilter, setDepartmentFilter] = useState('')
+  const [dateFromFilter, setDateFromFilter] = useState('')
+  const [dateToFilter, setDateToFilter] = useState('')
   const [loading, setLoading] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [appConfig, setAppConfig] = useState<AppConfig | null>(null)
 
   const [selectedRuleItemLabel, setSelectedRuleItemLabel] = useState('')
   const [exceptionReasonCode, setExceptionReasonCode] = useState('none')
@@ -122,10 +138,14 @@ function App() {
 
   const currentDecision = useMemo(() => caseInfo?.final_decision ?? '-', [caseInfo])
   const canPrint = useMemo(() => Boolean(caseInfo?.final_decision), [caseInfo])
-  const isPropertyRelatedForPrint = useMemo(
-    () => isPropertyRelatedSourceItem(selectedRuleItemLabelForResult),
-    [selectedRuleItemLabelForResult]
+  const isTransactionForPrint = useMemo(
+    () => selectedRuleItemForResult?.transaction != null,
+    [selectedRuleItemForResult]
   )
+  const latestEvaluation = useMemo(() => {
+    const evaluations = caseInfo?.evaluations ?? []
+    return evaluations.length > 0 ? evaluations[evaluations.length - 1] : null
+  }, [caseInfo])
   const amountWonForPrint = useMemo(
     () => toNumberOrZero(String(getAnswerValue(caseInfo, 'amount_won') ?? '0')),
     [caseInfo]
@@ -142,38 +162,44 @@ function App() {
     const found = exceptionReasonOptions.find((option) => option.code === exceptionReasonCodeForPrint)
     return found?.label ?? '해당 없음'
   }, [exceptionReasonCodeForPrint, exceptionReasonOptions])
-  const exceptionReasonEnabled = useMemo(
-    () => isPropertyRelatedSourceItem(selectedRuleItemLabel),
-    [selectedRuleItemLabel]
+  const selectedTransaction = selectedRuleItem?.transaction ?? null
+  const exceptionReasonEnabled = selectedTransaction !== null
+  const numericInputEnabled = selectedTransaction !== null
+  const applicableExceptionOptions = useMemo(
+    () =>
+      exceptionReasonOptions.filter(
+        (option) =>
+          option.code === 'none' || (selectedTransaction !== null && option.applies_to.includes(selectedTransaction))
+      ),
+    [exceptionReasonOptions, selectedTransaction]
   )
-  const numericInputEnabled = useMemo(
-    () => isSimplePropertyItem(selectedRuleItemLabel),
-    [selectedRuleItemLabel]
-  )
+  const demoMode = appConfig?.demo_mode ?? false
 
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const [profilesData, sourceItems, exceptionOptions] = await Promise.all([
+        const [config, profilesData, sourceItems, exceptionOptions, items] = await Promise.all([
+          getAppConfig(),
           listRuleProfiles(),
           listSourceRuleItems(),
-          listExceptionReasonOptions()
+          listExceptionReasonOptions(),
+          listDiagnoses({})
         ])
+        setAppConfig(config)
+        if (config.demo_mode) {
+          setManagerName(DEMO_MANAGER_NAME)
+          setAdminPhone(DEMO_ADMIN_PHONE)
+        }
         setProfiles(profilesData)
         setSourceRuleItems(sourceItems)
         setExceptionReasonOptions(exceptionOptions)
-        setSourceRuleItemsError(null)
-        setExceptionReasonOptionsError(null)
+        setList(items)
         if (sourceItems.length > 0) {
           setSelectedRuleItemLabel((prev) => prev || sourceItems[0].label)
         }
       } catch (error) {
-        console.error(error)
-        setSourceRuleItemsError('사례 기준을 불러오지 못했습니다.')
-        setExceptionReasonOptionsError('예외 사유를 불러오지 못했습니다.')
+        setErrorMessage(errorMessageOf(error))
       }
-
-      await refreshList()
     }
 
     void bootstrap()
@@ -186,16 +212,13 @@ function App() {
   }, [sourceRuleItems, selectedRuleItemLabel])
 
   useEffect(() => {
-    if (exceptionReasonOptions.length > 0 && !exceptionReasonOptions.some((option) => option.code === exceptionReasonCode)) {
-      setExceptionReasonCode(exceptionReasonOptions[0].code)
-    }
-  }, [exceptionReasonCode, exceptionReasonOptions])
-
-  useEffect(() => {
-    if (!exceptionReasonEnabled && exceptionReasonCode !== 'none') {
+    if (
+      applicableExceptionOptions.length > 0 &&
+      !applicableExceptionOptions.some((option) => option.code === exceptionReasonCode)
+    ) {
       setExceptionReasonCode('none')
     }
-  }, [exceptionReasonCode, exceptionReasonEnabled])
+  }, [applicableExceptionOptions, exceptionReasonCode])
 
   useEffect(() => {
     if (!numericInputEnabled) {
@@ -204,15 +227,31 @@ function App() {
     }
   }, [numericInputEnabled])
 
+  const runTask = async (task: () => Promise<void>) => {
+    setLoading(true)
+    setErrorMessage(null)
+    try {
+      await task()
+    } catch (error) {
+      setErrorMessage(errorMessageOf(error))
+    } finally {
+      setLoading(false)
+    }
+  }
+
   const refreshList = async () => {
-    const items = await listDiagnoses({ decision: decisionFilter || undefined })
+    const items = await listDiagnoses({
+      decision: decisionFilter || undefined,
+      department: departmentFilter.trim() || undefined,
+      from: dateFromFilter ? `${dateFromFilter}T00:00:00+09:00` : undefined,
+      to: dateToFilter ? `${dateToFilter}T23:59:59+09:00` : undefined
+    })
     setList(items)
   }
 
-  const handleCreate = async (event: FormEvent) => {
+  const handleCreate = (event: FormEvent) => {
     event.preventDefault()
-    setLoading(true)
-    try {
+    void runTask(async () => {
       const created = await createDiagnosis({
         department: department.trim(),
         project_name: projectName.trim(),
@@ -221,29 +260,56 @@ function App() {
       })
       setCaseInfo(created)
       await refreshList()
-    } finally {
-      setLoading(false)
-    }
+    })
   }
 
-  const handleDiagnose = async () => {
-    if (!caseInfo || !selectedRuleItemLabel) return
-    setLoading(true)
-    try {
-      const payload = buildAnswerPayloadFromSelections({
-        selectedRuleItemLabel,
-        exceptionReasonCode,
-        amountWonInput,
-        areaSqmInput
-      })
-      await saveAnswers(caseInfo.id, payload)
+  const handleDiagnose = () => {
+    if (!caseInfo || !selectedRuleItem) return
+    const payload = buildAnswerPayloadFromSelections({
+      selectedRuleItem,
+      exceptionReasonCode,
+      amountWonInput,
+      areaSqmInput
+    })
+    void runTask(async () => {
+      // 답변 저장으로 이전 판정이 지워지므로, 판정이 실패해도 화면이 저장된 상태를 보여 주게 한다.
+      setCaseInfo(await saveAnswers(caseInfo.id, payload))
       await evaluateDiagnosis(caseInfo.id)
-      const refreshed = await getDiagnosis(caseInfo.id)
-      setCaseInfo(refreshed)
+      setCaseInfo(await getDiagnosis(caseInfo.id))
       await refreshList()
-    } finally {
-      setLoading(false)
-    }
+    })
+  }
+
+  const handleOpenCase = (caseId: string) => {
+    void runTask(async () => {
+      const opened = await getDiagnosis(caseId)
+      setCaseInfo(opened)
+      const label = getAnswerValue(opened, 'selected_rule_item')
+      if (typeof label === 'string' && sourceRuleItems.some((item) => item.label === label)) {
+        setSelectedRuleItemLabel(label)
+        setExceptionReasonCode(String(getAnswerValue(opened, 'exception_reason_code') ?? 'none'))
+        setAmountWonInput(String(getAnswerValue(opened, 'amount_won') ?? '0'))
+        setAreaSqmInput(String(getAnswerValue(opened, 'area_sqm') ?? '0'))
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    })
+  }
+
+  const handleLoadSample = (sample: SampleCase) => {
+    void runTask(async () => {
+      const created = await createDiagnosis({
+        department: department.trim() || '가상 부서',
+        project_name: sample.title,
+        manager_name: managerName.trim() || DEMO_MANAGER_NAME,
+        admin_phone: adminPhone.trim() || DEMO_ADMIN_PHONE
+      })
+      setCaseInfo(created)
+      setSelectedRuleItemLabel(sample.rule_item)
+      setExceptionReasonCode(sample.exception_reason_code)
+      setAmountWonInput(String(sample.amount_won))
+      setAreaSqmInput(String(sample.area_sqm))
+      await refreshList()
+    })
   }
 
   const handleResetInputs = () => {
@@ -274,24 +340,64 @@ function App() {
     <div className="page">
       <header>
         <h1>공유재산 심의·관리계획 대상 판별 도구</h1>
-        <p>원문 항목, 예외 사유, 취득·처분 수치를 바탕으로 대상 여부를 판별합니다.</p>
+        <p>사례 유형, 예외 사유, 취득·처분 수치를 바탕으로 대상 여부를 판별합니다.</p>
       </header>
+
+      {demoMode && (
+        <p className="demo-banner">
+          시연용 화면입니다. 실제 개인정보나 비공개 자료를 입력하지 마세요. 담당자와 연락처는 가상 값으로 저장됩니다.
+        </p>
+      )}
+
+      {errorMessage && (
+        <p className="error-banner" role="alert">
+          {errorMessage}
+        </p>
+      )}
 
       <section className="panel">
         <h2>1) 기초정보</h2>
         <form onSubmit={handleCreate} className="row">
           <input value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="부서명" required />
           <input value={projectName} onChange={(e) => setProjectName(e.target.value)} placeholder="사업명" required />
-          <input value={managerName} onChange={(e) => setManagerName(e.target.value)} placeholder="담당자" required />
-          <input value={adminPhone} onChange={(e) => setAdminPhone(e.target.value)} placeholder="행정전화" required />
+          <input
+            value={managerName}
+            onChange={(e) => setManagerName(e.target.value)}
+            placeholder="담당자"
+            required
+            disabled={demoMode}
+          />
+          <input
+            value={adminPhone}
+            onChange={(e) => setAdminPhone(e.target.value)}
+            placeholder="행정전화"
+            required
+            disabled={demoMode}
+          />
           <button type="submit" disabled={loading}>생성</button>
         </form>
+        {(appConfig?.sample_cases.length ?? 0) > 0 && (
+          <div className="sample-box">
+            <strong>예시 사례로 시작</strong>
+            <div className="row">
+              {appConfig?.sample_cases.map((sample) => (
+                <button
+                  key={sample.title}
+                  type="button"
+                  className="secondary"
+                  onClick={() => handleLoadSample(sample)}
+                  disabled={loading}
+                >
+                  {sample.title}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       <section className="panel">
         <h2>2) 문답 입력</h2>
-        {sourceRuleItemsError && <p>{sourceRuleItemsError}</p>}
-        {exceptionReasonOptionsError && <p>{exceptionReasonOptionsError}</p>}
         {!caseInfo && <p>먼저 진단 건을 생성하세요.</p>}
         {caseInfo && (
           <div className="form-steps">
@@ -317,7 +423,7 @@ function App() {
                 onChange={(e) => setExceptionReasonCode(e.target.value)}
                 disabled={!exceptionReasonEnabled || exceptionReasonOptions.length === 0}
               >
-                {exceptionReasonOptions.map((option) => (
+                {applicableExceptionOptions.map((option) => (
                   <option key={option.code} value={option.code}>
                     {option.label}
                   </option>
@@ -398,6 +504,9 @@ function App() {
             <p>
               <strong>사유:</strong> {caseInfo.final_reason ?? '-'}
             </p>
+            {!caseInfo.final_decision && (caseInfo.evaluations.length > 0) && (
+              <p>입력이 변경되어 다시 진단해야 합니다. 이전 결과는 아래 판정 이력에 남아 있습니다.</p>
+            )}
             <div className="law-box">
               <strong>관련 법령</strong>
               {relatedLawsForResult.length > 0 ? (
@@ -428,6 +537,35 @@ function App() {
                 ))}
               </tbody>
             </table>
+            {caseInfo.evaluations.length > 0 && (
+              <>
+                <h3>판정 이력</h3>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>차수</th>
+                      <th>판정일시</th>
+                      <th>최종 결정</th>
+                      <th>기준가격(원)</th>
+                      <th>면적(㎡)</th>
+                      <th>규칙 버전</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {caseInfo.evaluations.map((evaluation) => (
+                      <tr key={evaluation.sequence}>
+                        <td>{evaluation.sequence}</td>
+                        <td>{formatKstDate(evaluation.created_at)}</td>
+                        <td>{evaluation.final_decision}</td>
+                        <td>{toNumberOrZero(String(evaluation.answers.amount_won ?? 0)).toLocaleString('ko-KR')}</td>
+                        <td>{toNumberOrZero(String(evaluation.answers.area_sqm ?? 0)).toLocaleString('ko-KR')}</td>
+                        <td>{evaluation.rule_version}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            )}
           </>
         ) : (
           <p>선택된 진단 건이 없습니다.</p>
@@ -437,6 +575,24 @@ function App() {
       <section className="panel">
         <h2>4) 진단 목록 조회</h2>
         <div className="row">
+          <input
+            type="date"
+            aria-label="시작일"
+            value={dateFromFilter}
+            onChange={(e) => setDateFromFilter(e.target.value)}
+          />
+          <input
+            type="date"
+            aria-label="종료일"
+            value={dateToFilter}
+            onChange={(e) => setDateToFilter(e.target.value)}
+          />
+          <input
+            aria-label="부서"
+            placeholder="부서"
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
+          />
           <select value={decisionFilter} onChange={(e) => setDecisionFilter(e.target.value)}>
             <option value="">전체 결정</option>
             {decisionOptions.map((d) => (
@@ -445,7 +601,7 @@ function App() {
               </option>
             ))}
           </select>
-          <button type="button" onClick={refreshList}>조회</button>
+          <button type="button" onClick={() => void runTask(refreshList)} disabled={loading}>조회</button>
         </div>
         <table>
           <thead>
@@ -456,6 +612,7 @@ function App() {
               <th>진단결과</th>
               <th>담당자</th>
               <th>행정전화</th>
+              <th>보기</th>
             </tr>
           </thead>
           <tbody>
@@ -467,6 +624,11 @@ function App() {
                 <td>{item.final_decision ?? '-'}</td>
                 <td>{item.manager_name}</td>
                 <td>{item.admin_phone}</td>
+                <td>
+                  <button type="button" className="secondary" onClick={() => handleOpenCase(item.id)} disabled={loading}>
+                    열기
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>
@@ -482,6 +644,7 @@ function App() {
             </li>
           ))}
         </ul>
+        {appConfig && <p>적용 규칙 버전: {appConfig.rule_version}</p>}
       </section>
 
       <section className="print-doc">
@@ -512,6 +675,15 @@ function App() {
                   <th>행정전화</th>
                   <td>{caseInfo.admin_phone}</td>
                 </tr>
+                {latestEvaluation && (
+                  <tr>
+                    <th>판정 차수</th>
+                    <td>
+                      {latestEvaluation.sequence}차 ({formatKstDate(latestEvaluation.created_at)}, 규칙 버전{' '}
+                      {latestEvaluation.rule_version})
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
 
@@ -519,7 +691,7 @@ function App() {
               <p>
                 <strong>사례 유형:</strong> {selectedRuleItemLabelForResult || '-'}
               </p>
-              {isPropertyRelatedForPrint && (
+              {isTransactionForPrint && (
                 <>
                   <p>
                     <strong>1건당 기준가격:</strong> {amountWonForPrint.toLocaleString('ko-KR')}원
@@ -555,11 +727,33 @@ function App() {
                 <p className="print-law-empty">관련 법령 정보 없음</p>
               )}
             </div>
+
+            <div className="print-trace-box">
+              <strong>단계별 판정</strong>
+              <table>
+                <thead>
+                  <tr>
+                    <th>단계</th>
+                    <th>질문</th>
+                    <th>판정</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {caseInfo.traces.map((trace) => (
+                    <tr key={`print-${trace.step_key}`}>
+                      <td>{trace.step_key}</td>
+                      <td>{trace.prompt}</td>
+                      <td>{trace.decision}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </>
         ) : (
           <p>선택된 진단 건이 없습니다.</p>
         )}
-        <p className="print-footnote">본 문서는 입력된 판별 기준값을 바탕으로 자동 생성되었습니다.</p>
+        <p className="print-footnote">본 문서는 입력된 판별 기준값을 바탕으로 자동 생성된 참고 자료이며, 최종 판단은 소관 부서의 검토를 따릅니다.</p>
       </section>
     </div>
   )
