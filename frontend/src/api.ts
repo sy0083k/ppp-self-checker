@@ -1,4 +1,4 @@
-import type { DiagnosisCase, RuleProfile, SourceRuleItem } from './types'
+import type { DiagnosisCase, ExceptionReasonOption, RuleProfile, SourceRuleItem } from './types'
 
 const API_BASE = `${import.meta.env.VITE_API_BASE ?? 'http://localhost:8000'}/api/v1`
 
@@ -66,5 +66,11 @@ export async function listRuleProfiles(): Promise<RuleProfile[]> {
 export async function listSourceRuleItems(): Promise<SourceRuleItem[]> {
   const response = await fetch(`${API_BASE}/source-rule-items`)
   if (!response.ok) throw new Error('사례 기준 조회에 실패했습니다.')
+  return response.json()
+}
+
+export async function listExceptionReasonOptions(): Promise<ExceptionReasonOption[]> {
+  const response = await fetch(`${API_BASE}/exception-reason-options`)
+  if (!response.ok) throw new Error('예외 사유 조회에 실패했습니다.')
   return response.json()
 }

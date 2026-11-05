@@ -12,13 +12,14 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .db import create_db_engine, create_session_factory
 from .models import Base, DiagnosisAnswer, DiagnosisCase, DiagnosisTrace, RuleProfile
-from .rule_catalog import CATALOG_THRESHOLDS, SOURCE_RULE_ITEMS
+from .rule_catalog import CATALOG_THRESHOLDS, EXCEPTION_REASON_OPTIONS, SOURCE_RULE_ITEMS
 from .rules import evaluate_answers
 from .schemas import (
     AnswerBatchRequest,
     DiagnosisCaseResponse,
     DiagnosisListResponse,
     DiagnosisTraceResponse,
+    ExceptionReasonOptionResponse,
     EvaluateResponse,
     DiagnosisCreateRequest,
     DiagnosisAnswerResponse,
@@ -35,6 +36,16 @@ def _serialize_source_rule_items(items) -> list[SourceRuleItemResponse]:
             laws=item.laws,
         )
         for item in items
+    ]
+
+
+def _serialize_exception_reason_options(items: list[tuple[str, str]]) -> list[ExceptionReasonOptionResponse]:
+    return [
+        ExceptionReasonOptionResponse(
+            code=code,
+            label=label,
+        )
+        for code, label in items
     ]
 
 
@@ -190,6 +201,10 @@ def create_app(db_url: str | None = None) -> FastAPI:
     @app.get("/api/v1/source-rule-items", response_model=list[SourceRuleItemResponse])
     def list_source_rule_items() -> list[SourceRuleItemResponse]:
         return _serialize_source_rule_items(SOURCE_RULE_ITEMS)
+
+    @app.get("/api/v1/exception-reason-options", response_model=list[ExceptionReasonOptionResponse])
+    def list_exception_reason_options() -> list[ExceptionReasonOptionResponse]:
+        return _serialize_exception_reason_options(EXCEPTION_REASON_OPTIONS)
 
     return app
 

@@ -50,6 +50,7 @@
 - `GET /api/v1/diagnoses`
 - `GET /api/v1/rule-profiles`
 - `GET /api/v1/source-rule-items`
+- `GET /api/v1/exception-reason-options`
 
 ## 핵심 데이터 흐름
 ### 1. 사례 생성
@@ -57,11 +58,12 @@
 2. 서버가 `diagnosis_case`를 생성하고 상세 응답을 반환한다.
 
 ### 2. 답변 저장 및 판정
-1. 프런트가 `selected_rule_item`, `exception_reason_code`, `amount_won`, `area_sqm`를 `POST /api/v1/diagnoses/{case_id}/answers`로 전송한다.
-2. 서버는 기존 답변을 upsert한다.
-3. 프런트가 `POST /api/v1/diagnoses/{case_id}/evaluate`를 호출한다.
-4. 서버는 활성 `rule_profile`을 조회하고 `rules.evaluate_answers()`로 최종 결정을 계산한다.
-5. 기존 `diagnosis_trace`를 대체 저장하고 결과를 반환한다.
+1. 프런트가 `GET /api/v1/source-rule-items`와 `GET /api/v1/exception-reason-options`로 입력 옵션을 조회한다.
+2. 프런트가 `selected_rule_item`, `exception_reason_code`, `amount_won`, `area_sqm`를 `POST /api/v1/diagnoses/{case_id}/answers`로 전송한다.
+3. 서버는 기존 답변을 upsert한다.
+4. 프런트가 `POST /api/v1/diagnoses/{case_id}/evaluate`를 호출한다.
+5. 서버는 활성 `rule_profile`을 조회하고 `rules.evaluate_answers()`로 최종 결정을 계산한다.
+6. 기존 `diagnosis_trace`를 대체 저장하고 결과를 반환한다.
 
 ### 3. 결과 조회 및 출력
 1. 프런트가 `GET /api/v1/diagnoses/{case_id}`로 상세 정보를 조회한다.

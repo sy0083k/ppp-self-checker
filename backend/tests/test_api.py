@@ -71,3 +71,12 @@ def test_api_flow() -> None:
         assert "laws" in source_items_body[0]
         assert isinstance(source_items_body[0]["laws"], list)
         assert len(source_items_body[0]["laws"]) > 0
+
+        exception_reason_options = client.get("/api/v1/exception-reason-options")
+        assert exception_reason_options.status_code == 200
+        exception_reason_options_body = exception_reason_options.json()
+        assert len(exception_reason_options_body) > 0
+        assert exception_reason_options_body[0] == {
+            "code": "none",
+            "label": "해당 없음",
+        }

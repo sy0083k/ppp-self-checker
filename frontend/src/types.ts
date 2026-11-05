@@ -40,3 +40,8 @@ export interface SourceRuleItem {
   group: 'plan_change' | 'plan_setup' | 'deliberation'
   laws: string[]
 }
+
+export interface ExceptionReasonOption {
+  code: string
+  label: string
+}

@@ -18,6 +18,7 @@
   - `GET /api/v1/diagnoses?from=&to=&department=&decision=`
   - `GET /api/v1/rule-profiles`
   - `GET /api/v1/source-rule-items`
+  - `GET /api/v1/exception-reason-options`
 - SQLite 운영 기준 반영
   - WAL 모드
   - Foreign Key 강제
@@ -73,6 +74,7 @@ pytest -q tests
 - 브라우저 인쇄 창에서 프린터를 선택하거나 `PDF로 저장`을 선택할 수 있습니다.
 - 인쇄 결과서에는 최종 결정/사유와 함께 선택 항목의 `관련 법령`이 표시됩니다.
 - 인쇄 결과서에는 사용자가 입력한 `사례 유형`이 표시되며, 취득/처분 관련 항목인 경우 `1건당 기준가격`, `토지 면적`, `예외 사유`(한글 라벨)도 함께 표시됩니다.
+- 예외 사유 콤보 상자 목록은 백엔드가 YAML 카탈로그 기반으로 제공하는 `GET /api/v1/exception-reason-options` 응답을 사용합니다.
 
 ## 규칙 카탈로그 수정
 - 규칙 원본 파일: `backend/rules/catalogs/SEOSAN.yaml`

@@ -85,3 +85,8 @@ class SourceRuleItemResponse(BaseModel):
     label: str
     group: RuleGroupType
     laws: list[str]
+
+
+class ExceptionReasonOptionResponse(BaseModel):
+    code: str
+    label: str

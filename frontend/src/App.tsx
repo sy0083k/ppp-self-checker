@@ -3,17 +3,14 @@ import {
   createDiagnosis,
   evaluateDiagnosis,
   getDiagnosis,
+  listExceptionReasonOptions,
   listDiagnoses,
   listRuleProfiles,
   listSourceRuleItems,
   saveAnswers
 } from './api'
-import type { DiagnosisCase, DiagnosisDecision, RuleProfile, SourceRuleItem } from './types'
-import {
-  EXCEPTION_REASON_OPTIONS,
-  type ExceptionReasonCode,
-  isPropertyRelatedSourceItem
-} from './ruleCatalog'
+import type { DiagnosisCase, DiagnosisDecision, ExceptionReasonOption, RuleProfile, SourceRuleItem } from './types'
+import { isPropertyRelatedSourceItem } from './ruleCatalog'
 
 const decisionOptions: DiagnosisDecision[] = [
   '심의/관리계획 제외',
@@ -64,7 +61,7 @@ function getAnswerValue(caseInfo: DiagnosisCase | null, questionCode: string): u
 
 function buildAnswerPayloadFromSelections(input: {
   selectedRuleItemLabel: string
-  exceptionReasonCode: ExceptionReasonCode
+  exceptionReasonCode: string
   amountWonInput: string
   areaSqmInput: string
 }): Array<{ question_code: string; value: unknown }> {
@@ -91,13 +88,15 @@ function App() {
   const [caseInfo, setCaseInfo] = useState<DiagnosisCase | null>(null)
   const [profiles, setProfiles] = useState<RuleProfile[]>([])
   const [sourceRuleItems, setSourceRuleItems] = useState<SourceRuleItem[]>([])
+  const [exceptionReasonOptions, setExceptionReasonOptions] = useState<ExceptionReasonOption[]>([])
   const [sourceRuleItemsError, setSourceRuleItemsError] = useState<string | null>(null)
+  const [exceptionReasonOptionsError, setExceptionReasonOptionsError] = useState<string | null>(null)
   const [list, setList] = useState<DiagnosisCase[]>([])
   const [decisionFilter, setDecisionFilter] = useState('')
   const [loading, setLoading] = useState(false)
 
   const [selectedRuleItemLabel, setSelectedRuleItemLabel] = useState('')
-  const [exceptionReasonCode, setExceptionReasonCode] = useState<ExceptionReasonCode>('none')
+  const [exceptionReasonCode, setExceptionReasonCode] = useState('none')
   const [amountWonInput, setAmountWonInput] = useState('0')
   const [areaSqmInput, setAreaSqmInput] = useState('0')
 
@@ -140,9 +139,9 @@ function App() {
     [caseInfo]
   )
   const exceptionReasonLabelForPrint = useMemo(() => {
-    const found = EXCEPTION_REASON_OPTIONS.find((option) => option.code === exceptionReasonCodeForPrint)
+    const found = exceptionReasonOptions.find((option) => option.code === exceptionReasonCodeForPrint)
     return found?.label ?? '해당 없음'
-  }, [exceptionReasonCodeForPrint])
+  }, [exceptionReasonCodeForPrint, exceptionReasonOptions])
   const exceptionReasonEnabled = useMemo(
     () => isPropertyRelatedSourceItem(selectedRuleItemLabel),
     [selectedRuleItemLabel]
@@ -155,19 +154,23 @@ function App() {
   useEffect(() => {
     const bootstrap = async () => {
       try {
-        const [profilesData, sourceItems] = await Promise.all([
+        const [profilesData, sourceItems, exceptionOptions] = await Promise.all([
           listRuleProfiles(),
-          listSourceRuleItems()
+          listSourceRuleItems(),
+          listExceptionReasonOptions()
         ])
         setProfiles(profilesData)
         setSourceRuleItems(sourceItems)
+        setExceptionReasonOptions(exceptionOptions)
         setSourceRuleItemsError(null)
+        setExceptionReasonOptionsError(null)
         if (sourceItems.length > 0) {
           setSelectedRuleItemLabel((prev) => prev || sourceItems[0].label)
         }
       } catch (error) {
         console.error(error)
         setSourceRuleItemsError('사례 기준을 불러오지 못했습니다.')
+        setExceptionReasonOptionsError('예외 사유를 불러오지 못했습니다.')
       }
 
       await refreshList()
@@ -181,6 +184,12 @@ function App() {
       setSelectedRuleItemLabel(sourceRuleItems[0].label)
     }
   }, [sourceRuleItems, selectedRuleItemLabel])
+
+  useEffect(() => {
+    if (exceptionReasonOptions.length > 0 && !exceptionReasonOptions.some((option) => option.code === exceptionReasonCode)) {
+      setExceptionReasonCode(exceptionReasonOptions[0].code)
+    }
+  }, [exceptionReasonCode, exceptionReasonOptions])
 
   useEffect(() => {
     if (!exceptionReasonEnabled && exceptionReasonCode !== 'none') {
@@ -239,7 +248,7 @@ function App() {
 
   const handleResetInputs = () => {
     setSelectedRuleItemLabel(sourceRuleItems.length > 0 ? sourceRuleItems[0].label : '')
-    setExceptionReasonCode('none')
+    setExceptionReasonCode(exceptionReasonOptions.some((option) => option.code === 'none') ? 'none' : (exceptionReasonOptions[0]?.code ?? 'none'))
     setAmountWonInput('0')
     setAreaSqmInput('0')
   }
@@ -282,6 +291,7 @@ function App() {
       <section className="panel">
         <h2>2) 문답 입력</h2>
         {sourceRuleItemsError && <p>{sourceRuleItemsError}</p>}
+        {exceptionReasonOptionsError && <p>{exceptionReasonOptionsError}</p>}
         {!caseInfo && <p>먼저 진단 건을 생성하세요.</p>}
         {caseInfo && (
           <div className="form-steps">
@@ -304,10 +314,10 @@ function App() {
               예외 사유
               <select
                 value={exceptionReasonCode}
-                onChange={(e) => setExceptionReasonCode(e.target.value as ExceptionReasonCode)}
-                disabled={!exceptionReasonEnabled}
+                onChange={(e) => setExceptionReasonCode(e.target.value)}
+                disabled={!exceptionReasonEnabled || exceptionReasonOptions.length === 0}
               >
-                {EXCEPTION_REASON_OPTIONS.map((option) => (
+                {exceptionReasonOptions.map((option) => (
                   <option key={option.code} value={option.code}>
                     {option.label}
                   </option>

@@ -34,10 +34,12 @@
 4. `PYTHONPATH=/usr/lib/python3/dist-packages:backend pytest -q backend/tests/test_rule_catalog_loader.py backend/tests/test_rules.py backend/tests/test_seed_sync.py`
 5. 필요 시 `PYTHONPATH=/usr/lib/python3/dist-packages:backend pytest -q backend/tests/test_api.py backend/tests/test_source_rule_items_order.py`
 6. `cd frontend && npm run build`
+7. 필요 시 `GET /api/v1/exception-reason-options` 응답이 YAML 카탈로그와 일치하는지 확인
 
 ## 주기적 점검
 - `backend/rules/catalogs/SEOSAN.yaml`와 앱 동작이 일치하는지 확인
 - 활성 규칙 프로파일의 임계값이 카탈로그와 동기화되는지 확인
+- 예외 사유 옵션 API 응답이 카탈로그와 동일한지 확인
 - SQLite DB 파일 백업 상태 점검
 - 결과서 출력 시 제목, 최종 결정, 관련 법령, 단계별 이력이 정상 노출되는지 확인
 - 문서에 남은 옛 제품명 또는 잘못된 저장소명 잔존 여부 점검

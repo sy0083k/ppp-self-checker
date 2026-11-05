@@ -1,4 +1,4 @@
-from app.main import _serialize_source_rule_items
+from app.main import _serialize_exception_reason_options, _serialize_source_rule_items
 from app.rule_catalog import SourceRuleItem
 
 
@@ -24,3 +24,15 @@ def test_serialize_source_rule_items_keeps_input_order() -> None:
     serialized = _serialize_source_rule_items(items)
 
     assert [item.label for item in serialized] == ["B 항목", "A 항목", "C 항목"]
+
+
+def test_serialize_exception_reason_options_keeps_input_order() -> None:
+    items = [
+        ("beta", "Beta"),
+        ("alpha", "Alpha"),
+        ("gamma", "Gamma"),
+    ]
+
+    serialized = _serialize_exception_reason_options(items)
+
+    assert [item.code for item in serialized] == ["beta", "alpha", "gamma"]

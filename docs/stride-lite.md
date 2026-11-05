@@ -15,6 +15,7 @@
   - `GET /api/v1/diagnoses/{case_id}`
   - `GET /api/v1/rule-profiles`
   - `GET /api/v1/source-rule-items`
+  - `GET /api/v1/exception-reason-options`
 - React 단일 페이지 앱
 - SQLite DB (`diagnostic.db`)
 - 규칙 카탈로그 (`backend/rules/catalogs/SEOSAN.yaml`)
