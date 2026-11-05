@@ -88,7 +88,7 @@ def test_acquisition_non_target() -> None:
         },
         {},
     )
-    assert result.final_decision == "심의 비대상"
+    assert result.final_decision == "심의 생략 가능"
 
 
 def test_disposal_plan_setup_by_area() -> None:
@@ -172,7 +172,7 @@ def test_reason_text_follows_configured_thresholds() -> None:
 
 def test_amount_equal_to_deliberation_threshold_is_not_deliberation() -> None:
     result = evaluate_answers({"selected_rule_item": "공유재산의 취득", "amount_won": 50_000_000}, {})
-    assert result.final_decision == "심의 비대상"
+    assert result.final_decision == "심의 생략 가능"
 
 
 def test_trace_records_korean_decision_for_print() -> None:
@@ -182,7 +182,7 @@ def test_trace_records_korean_decision_for_print() -> None:
 
 def test_amount_at_or_below_deliberation_threshold_can_skip_deliberation() -> None:
     result = evaluate_answers({"selected_rule_item": "공유재산의 처분", "amount_won": 50_000_000, "area_sqm": 10}, {})
-    assert result.final_decision == "심의 비대상"
+    assert result.final_decision == "심의 생략 가능"
     assert "심의를 생략할 수 있습니다" in result.final_reason
 
 
@@ -201,7 +201,7 @@ def test_minimum_lot_skips_deliberation_when_not_plan_target() -> None:
         },
         {},
     )
-    assert result.final_decision == "심의 비대상"
+    assert result.final_decision == "심의 생략 가능"
     assert "최소 분할면적" in result.final_reason
     assert result.trace[0]["decision"] == "심의 생략 사유 선택"
 
@@ -334,4 +334,4 @@ def test_invalid_config_values_fall_back_to_defaults() -> None:
             "deliberation_amount_threshold": 0,
         },
     )
-    assert result.final_decision == "심의 비대상"
+    assert result.final_decision == "심의 생략 가능"

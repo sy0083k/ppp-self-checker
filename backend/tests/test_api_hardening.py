@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from helpers import make_app, migrate
+from sqlalchemy import create_engine, text
 
 from app.config import settings
 from app.main import create_app
@@ -185,3 +186,36 @@ def test_app_restarts_on_migrated_db(tmp_path: Path) -> None:
     migrate(url)
 
     assert create_app(url).state.engine is not None
+
+
+def test_decision_rename_updates_current_values_but_not_history(tmp_path: Path) -> None:
+    url = f"sqlite+pysqlite:///{tmp_path / 'rename.db'}"
+    migrate(url, "0003_diagnosis_evaluation")
+    engine = create_engine(url)
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO diagnosis_case (id, department, project_name, manager_name, admin_phone, "
+                "municipality_code, final_decision) VALUES ('c1', 'd', 'p', 'm', '0', 'SEOSAN', '심의 비대상')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO diagnosis_trace (case_id, step_key, prompt, decision, snapshot) "
+                "VALUES ('c1', 'D2', 'q', '심의 비대상', '{}')"
+            )
+        )
+        connection.execute(
+            text(
+                "INSERT INTO diagnosis_evaluation (case_id, sequence, final_decision, final_reason, answers, "
+                "traces, rule_version) VALUES ('c1', 1, '심의 비대상', 'r', '{}', '[]', 'v')"
+            )
+        )
+
+    migrate(url)
+
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT final_decision FROM diagnosis_case")) == "심의 생략 가능"
+        assert connection.scalar(text("SELECT decision FROM diagnosis_trace")) == "심의 생략 가능"
+        assert connection.scalar(text("SELECT final_decision FROM diagnosis_evaluation")) == "심의 비대상"
+    engine.dispose()

@@ -17,7 +17,7 @@ ALLOWED_DECISIONS = {
     "심의 + 관리계획 변경 수립",
     "심의 + 관리계획 수립",
     "심의",
-    "심의 비대상",
+    "심의 생략 가능",
 }
 CATALOGS_DIR = Path(__file__).resolve().parent.parent / "rules" / "catalogs"
 

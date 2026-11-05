@@ -144,7 +144,7 @@ sample_cases:
     exception_reason_code: "below_minimum_lot_area"
     amount_won: 80000000
     area_sqm: 50
-    expected_decision: "심의 비대상"
+    expected_decision: "심의 생략 가능"
   - title: "관리계획 수립 후 취득 대상 위치 변경"
     rule_item: "공유재산관리계획 수립 후 취득·처분 대상 공유재산의 위치 변경"
     expected_decision: "심의 + 관리계획 변경 수립"

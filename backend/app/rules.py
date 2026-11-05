@@ -110,13 +110,13 @@ def _evaluate_transaction(
         if deliberation_skip is not None:
             reason += " 관리계획 대상이므로 선택한 심의 생략 사유는 적용되지 않습니다."
     elif amount_won > deliberation_threshold and deliberation_skip is not None:
-        decision = "심의 비대상"
+        decision = "심의 생략 가능"
         reason = f"선택한 사유에 따라 심의를 생략할 수 있습니다: {deliberation_skip.label}"
     elif amount_won > deliberation_threshold:
         decision = "심의"
         reason = f"{label} 기준({_format_won(deliberation_threshold)} 초과)에 해당합니다."
     else:
-        decision = "심의 비대상"
+        decision = "심의 생략 가능"
         reason = (
             f"{label} 기준가격이 {_format_won(deliberation_threshold)} 이하이고 "
             "관리계획 기준에 해당하지 않아 심의를 생략할 수 있습니다."

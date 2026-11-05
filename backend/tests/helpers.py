@@ -11,11 +11,11 @@ from app.main import create_app
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
-def migrate(db_url: str) -> None:
+def migrate(db_url: str, revision: str = "head") -> None:
     config = Config(str(BACKEND_DIR / "alembic.ini"))
     config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
     config.attributes["db_url"] = db_url
-    command.upgrade(config, "head")
+    command.upgrade(config, revision)
 
 
 def make_app(db_url: str) -> FastAPI:
