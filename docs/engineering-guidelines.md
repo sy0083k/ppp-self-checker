@@ -3,7 +3,7 @@
 프로젝트: Public Property Deliberation Eligibility Checker  
 한글 명칭: 공유재산 심의·관리계획 대상 판별 도구  
 작성일: 2026-02-22  
-최종 수정일: 2026-04-09
+최종 수정일: 2026-11-05
 
 ## 문서 목적과 범위
 - 이 문서는 현재 코드베이스의 테크 스택, 코딩 철학, 코딩 스타일, 품질 게이트의 단일 기준(Source of Truth)이다.
@@ -31,8 +31,11 @@
 - `MUST`: API 계약은 Pydantic 스키마(`backend/app/schemas.py`)를 기준으로 유지한다.
 - `MUST`: 판정 로직은 `backend/app/rules.py`에 집중하고, 카탈로그 로딩/검증은 `backend/app/rule_catalog_loader.py`에 집중한다.
 - `MUST`: 규칙 원본은 Python 상수 하드코딩 대신 YAML 카탈로그를 우선 사용한다.
-- `MUST`: 설정은 환경변수(`APP_NAME`, `DB_URL`, `CORS_ALLOW_ORIGINS`) 중심으로 관리하고 비밀정보 하드코딩을 금지한다.
+- `MUST`: 설정은 환경변수(`APP_NAME`, `DB_URL`, `CORS_ALLOW_ORIGINS`, `CATALOG_MUNICIPALITY`, `DEMO_MODE`, `FRONTEND_DIST`) 중심으로 관리하고 비밀정보 하드코딩을 금지한다.
 - `MUST`: 카탈로그 검증 실패 시 앱 시작 단계에서 명시적으로 실패해야 한다.
+- `MUST`: 판정 입력이 불완전하면 결과를 내지 않고 명시적 오류로 거부한다(`심의 비대상`으로 대체 금지).
+- `MUST`: 판정 결과는 덮어쓰지 않고 입력·규칙 버전과 함께 누적한다.
+- `MUST`: 공개 호스팅에는 `DEMO_MODE`를 켜고 가상 데이터만 사용한다.
 - `SHOULD`: 라우트 핸들러는 입력/출력/오케스트레이션 중심으로 유지하고, 복잡한 계산은 전용 모듈 함수로 분리한다.
 - `SHOULD`: 변경은 작은 단위로 나누고 회귀 테스트를 함께 유지한다.
 
@@ -65,16 +68,15 @@
 ### MUST (현재 기준선)
 - 변경 범위에 맞는 테스트를 추가/수정한다.
 - 아래 검증을 통과한다.
-  - `PYTHONPATH=/usr/lib/python3/dist-packages:backend pytest -q backend/tests/test_rule_catalog_loader.py backend/tests/test_rules.py backend/tests/test_seed_sync.py`
+  - `pytest -q backend/tests`
   - `cd frontend && npm run build`
 - 카탈로그 YAML 변경 시 로더 검증 테스트(정상/필수키/중복/허용값/laws)를 유지한다.
 
 ### TARGET (도입/안정화 목표)
-- `pytest -q backend/tests` 전체 통과를 목표로 유지한다.
 - 정적 품질 게이트(`ruff`, `mypy`)를 도입하고 CI 필수 단계로 편입한다.
 
 ### Known Gap
-- 현재 환경에서 `backend/tests/test_api.py`는 TestClient 실행 이슈로 비결정적 정지 가능성이 있어 안정화가 필요하다.
+- 프런트엔드 자동 테스트가 없어 브라우저 흐름과 인쇄 결과는 수동 또는 별도 스크립트로 확인한다.
 
 ## Code Review Checklist
 - 데이터 계약:
@@ -93,4 +95,3 @@
 - 코딩 원칙/스타일 기준 변경 시 이 문서를 우선 수정한다.
 - 기능 변경 시 관련 문서(`architecture.md`, `maintenance.md`, `README.md`)를 함께 갱신한다.
 - API/환경변수/운영 절차 변경 시 `README.md`와 문서 포털 링크 정합성을 점검한다.
-- 본 작업의 문서 수정 범위는 `engineering-guidelines.md` 단일 파일로 한정한다.

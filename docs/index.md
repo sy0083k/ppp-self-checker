@@ -3,7 +3,7 @@
 프로젝트: Public Property Deliberation Eligibility Checker  
 한글 명칭: 공유재산 심의·관리계획 대상 판별 도구  
 작성일: 2026-02-22  
-최종 수정일: 2026-04-09
+최종 수정일: 2026-11-05
 
 ## 빠른 시작 경로
 1. 왜 만드는가: [`goals.md`](goals.md)
@@ -27,9 +27,9 @@
 - `TODO.MD`
   - 우선순위 리스크/개선 백로그
 
-## Archive / 참고 문서
-- `refactoring-strategy.md`
-  - 아카이브/기준선 참고용 문서이며 현행 강제 규칙은 아님
+## 확인 문서
+- `legal-review-checklist.md`
+  - 판정 기준과 근거 조문의 현행 법령·조례 확인 항목
 
 ## 기능 변경 시 동시 갱신 대상
 | 변경 유형 | 필수 갱신 문서 | 비고 |

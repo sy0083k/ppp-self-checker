@@ -1,5 +1,7 @@
 # Public Property Deliberation Eligibility Checker Plan (SQLite 확정)
 
+> 초기 기획 기록입니다. 현행 판정 구조는 `docs/architecture.md`와 `backend/rules/catalogs/SEOSAN.yaml`을 따릅니다.
+
 ## Summary
 `graph.md`의 5단계 판단 트리를 그대로 구현하는 내부용 웹앱을 구축한다.  
 기술 스택은 기존 계획을 유지하되 DB만 `SQLite3`로 확정한다.

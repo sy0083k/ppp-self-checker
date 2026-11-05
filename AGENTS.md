@@ -15,7 +15,6 @@
 - 본 문서와 `docs/engineering-guidelines.md`가 충돌하면 `docs/engineering-guidelines.md`를 우선한다.
 - 본 문서는 현행 강제 규칙과 함께 운영 규칙 및 목표 구조를 보조적으로 설명한다.
 - 현재 저장소 구조와 맞지 않는 규칙은 목표 구조 또는 조건부 적용 규칙으로 해석한다.
-- `docs/refactoring-strategy.md`, `docs/reports/*`는 아카이브/기준선 참고용이며 현행 강제 규칙으로 사용하지 않는다.
 
 ## Mandatory Pre-Check (필수)
 - 계획 수립/구현/리뷰 전에 `docs/engineering-guidelines.md`를 먼저 확인한다.
@@ -70,20 +69,14 @@
 - 변경 범위에 맞는 테스트를 추가/수정한다.
 - 최소 강제 기준은 `docs/engineering-guidelines.md`의 MUST 검증을 따른다.
 - 배포 전 기본 검증 기준:
-  - `python -m compileall -q app tests`
-  - `mypy app tests create_hash.py`
-  - `ruff check app tests`
-  - `scripts/check_quality_warnings.sh`
-  - `cd frontend && npm run typecheck && npm run build`
-  - `pytest -m unit -q`
-  - `pytest -m integration -q`
-  - `pytest -m e2e -q`
-  - `pytest -q`
+  - `pytest -q backend/tests`
+  - `cd frontend && npm run build`
+  - `cd backend && alembic check`
 - 저장소 구조 또는 환경과 맞지 않는 항목은 현행 Source of Truth 기준으로 해석하고, 필요 시 문서 정리 작업으로 분리한다.
 
 ## Operational Notes
 - 설정 변경은 `.env` 갱신만으로 즉시 반영되지 않을 수 있으므로 재시작 필요성을 명시한다.
-- 로그인/이벤트 레이트리밋은 인메모리 기반이므로 멀티 인스턴스 한계를 설명한다.
+- SQLite와 볼륨을 쓰므로 단일 인스턴스를 전제로 한다.
 
 ## TODO Governance
 - 리스크/개선 작업을 다룰 때 `docs/TODO.MD`를 함께 업데이트한다.
