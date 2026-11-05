@@ -127,6 +127,12 @@ td {
   font-size: 14px;
 }
 
+th,
+td button,
+td:first-child {
+  white-space: nowrap;
+}
+
 ul {
   margin: 0;
   padding-left: 18px;
