@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal
+from math import isfinite
+from typing import Any
 
-from .rule_catalog import LABEL_TO_ITEM, decision_for_group, is_property_related_label
+from .rule_catalog import (
+    CODE_TO_EXCEPTION,
+    LABEL_TO_ITEM,
+    DecisionType,
+    SourceRuleItem,
+    decision_for_group,
+)
 
-DecisionType = Literal[
-    "심의/관리계획 제외",
-    "심의 + 관리계획 변경 수립",
-    "심의 + 관리계획 수립",
-    "심의",
-    "심의 비대상",
-]
+TRANSACTION_LABELS = {"acquisition": "취득", "disposal": "처분"}
+
+
+class RuleInputError(ValueError):
+    """판정에 필요한 입력이 없거나 잘못되어 결과를 낼 수 없는 경우."""
 
 
 @dataclass
@@ -26,20 +31,24 @@ DEFAULT_THRESHOLDS = {
     "disposal_amount_threshold": 1_000_000_000,
     "acquisition_area_threshold": 1000,
     "disposal_area_threshold": 2000,
-    "seosan_private_sale_threshold": 50_000_000,
+    "deliberation_amount_threshold": 50_000_000,
 }
 
 
-def _to_float(answers: dict[str, Any], key: str) -> float:
-    value = answers.get(key, 0)
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
+def _read_number(answers: dict[str, Any], key: str, label: str) -> float:
+    value = answers.get(key)
+    if value is None:
         return 0.0
-    return number if number > 0 else 0.0
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise RuleInputError(f"{label}은(는) 숫자로 입력해야 합니다.")
+    number = float(value)
+    if not isfinite(number) or number < 0:
+        raise RuleInputError(f"{label}은(는) 0 이상의 숫자로 입력해야 합니다.")
+    return number
 
 
-def _get_positive_float(config: dict[str, Any], key: str, default: float) -> float:
+def _get_positive_float(config: dict[str, Any], key: str) -> float:
+    default = float(DEFAULT_THRESHOLDS[key])
     value = config.get(key, default)
     try:
         number = float(value)
@@ -48,124 +57,122 @@ def _get_positive_float(config: dict[str, Any], key: str, default: float) -> flo
     return number if number > 0 else default
 
 
-def evaluate_answers(answers: dict[str, Any], config: dict[str, Any]) -> RuleResult:
-    selected_rule_item = str(answers.get("selected_rule_item", "") or "")
-    exception_reason_code = str(answers.get("exception_reason_code", "none") or "none")
-    amount_won = _to_float(answers, "amount_won")
-    area_sqm = _to_float(answers, "area_sqm")
-    acquisition_amount_threshold = _get_positive_float(
-        config,
-        "acquisition_amount_threshold",
-        float(DEFAULT_THRESHOLDS["acquisition_amount_threshold"]),
-    )
-    disposal_amount_threshold = _get_positive_float(
-        config,
-        "disposal_amount_threshold",
-        float(DEFAULT_THRESHOLDS["disposal_amount_threshold"]),
-    )
-    acquisition_area_threshold = _get_positive_float(
-        config, "acquisition_area_threshold", float(DEFAULT_THRESHOLDS["acquisition_area_threshold"])
-    )
-    disposal_area_threshold = _get_positive_float(
-        config, "disposal_area_threshold", float(DEFAULT_THRESHOLDS["disposal_area_threshold"])
-    )
-    private_sale_threshold = _get_positive_float(
-        config,
-        "seosan_private_sale_threshold",
-        float(DEFAULT_THRESHOLDS["seosan_private_sale_threshold"]),
-    )
+def _format_won(value: float) -> str:
+    if value >= 100_000_000 and value % 100_000_000 == 0:
+        return f"{value / 100_000_000:g}억원"
+    if value >= 10_000_000 and value % 10_000_000 == 0:
+        return f"{value / 10_000_000:g}천만원"
+    return f"{value:,.0f}원"
 
-    trace: list[dict[str, Any]] = []
 
-    is_property_related = is_property_related_label(selected_rule_item)
-    exception_applied = is_property_related and exception_reason_code != "none"
+def _resolve_exception(item: SourceRuleItem, answers: dict[str, Any]) -> str:
+    """취득·처분 항목의 예외 코드를 검증해 돌려준다. 그 외 항목은 예외를 적용하지 않는다."""
+    if item.transaction is None:
+        return "none"
+
+    code = answers.get("exception_reason_code") or "none"
+    option = CODE_TO_EXCEPTION.get(code) if isinstance(code, str) else None
+    if option is None:
+        raise RuleInputError("등록되지 않은 예외 사유입니다.")
+    if item.transaction not in option.applies_to:
+        label = TRANSACTION_LABELS[item.transaction]
+        raise RuleInputError(f"선택한 예외 사유는 {label}에 적용할 수 없습니다: {option.label}")
+    return option.code
+
+
+def _evaluate_transaction(
+    item: SourceRuleItem,
+    answers: dict[str, Any],
+    config: dict[str, Any],
+    trace: list[dict[str, Any]],
+) -> RuleResult:
+    transaction = item.transaction
+    assert transaction is not None
+    label = TRANSACTION_LABELS[transaction]
+
+    amount_won = _read_number(answers, "amount_won", "1건당 기준가격")
+    area_sqm = _read_number(answers, "area_sqm", "토지 면적")
+    if amount_won == 0 and area_sqm == 0:
+        raise RuleInputError("1건당 기준가격 또는 토지 면적 중 하나 이상을 입력해야 합니다.")
+
+    amount_threshold = _get_positive_float(config, f"{transaction}_amount_threshold")
+    area_threshold = _get_positive_float(config, f"{transaction}_area_threshold")
+    deliberation_threshold = _get_positive_float(config, "deliberation_amount_threshold")
+
+    if amount_won >= amount_threshold or area_sqm >= area_threshold:
+        decision: DecisionType = "심의 + 관리계획 수립"
+        reason = (
+            f"{label} 기준({_format_won(amount_threshold)} 이상 또는 "
+            f"{area_threshold:,.0f}㎡ 이상)에 해당합니다."
+        )
+    elif amount_won > deliberation_threshold:
+        decision = "심의"
+        reason = f"{label} 기준({_format_won(deliberation_threshold)} 초과)에 해당합니다."
+    else:
+        decision = "심의 비대상"
+        reason = f"{label} 기준에 해당하지 않습니다."
 
     trace.append(
+        {
+            "step_key": "D2",
+            "prompt": f"{label} 수치 판정",
+            "decision": decision,
+            "snapshot": {
+                "amount_won": amount_won,
+                "area_sqm": area_sqm,
+                f"{transaction}_amount_threshold": amount_threshold,
+                f"{transaction}_area_threshold": area_threshold,
+                "deliberation_amount_threshold": deliberation_threshold,
+            },
+        }
+    )
+    return RuleResult(decision, reason, trace)
+
+
+def evaluate_answers(answers: dict[str, Any], config: dict[str, Any]) -> RuleResult:
+    """저장된 답변으로 최종 결정을 계산한다. 입력이 불완전하면 RuleInputError를 던진다."""
+    selected_rule_item = answers.get("selected_rule_item")
+    if not selected_rule_item:
+        raise RuleInputError("사례 유형을 선택해야 합니다.")
+    item = LABEL_TO_ITEM.get(selected_rule_item) if isinstance(selected_rule_item, str) else None
+    if item is None:
+        raise RuleInputError("등록되지 않은 사례 유형입니다.")
+
+    exception_code = _resolve_exception(item, answers)
+    exception_applied = exception_code != "none"
+
+    trace: list[dict[str, Any]] = [
         {
             "step_key": "D1",
             "prompt": "예외 적용 여부",
             "decision": "예외 적용" if exception_applied else "예외 미적용",
             "snapshot": {
-                "selected_rule_item": selected_rule_item,
-                "is_property_related": is_property_related,
-                "exception_reason_code": exception_reason_code,
+                "selected_rule_item": item.label,
+                "transaction": item.transaction,
+                "exception_reason_code": exception_code,
             },
         }
-    )
+    ]
 
     if exception_applied:
         return RuleResult("심의/관리계획 제외", "예외 사유가 적용되어 심의/관리계획 대상에서 제외됩니다.", trace)
 
-    if selected_rule_item == "공유재산의 취득":
-        trace.append(
-            {
-                "step_key": "D2",
-                "prompt": "취득 수치 판정",
-                "decision": "수치 판정",
-                "snapshot": {
-                    "amount_won": amount_won,
-                    "area_sqm": area_sqm,
-                    "acquisition_amount_threshold": acquisition_amount_threshold,
-                    "acquisition_area_threshold": acquisition_area_threshold,
-                    "seosan_private_sale_threshold": private_sale_threshold,
-                },
-            }
-        )
-        if amount_won >= acquisition_amount_threshold or area_sqm >= acquisition_area_threshold:
-            return RuleResult("심의 + 관리계획 수립", "취득 기준(10억원 이상 또는 1,000㎡ 이상)에 해당합니다.", trace)
-        if amount_won > private_sale_threshold:
-            return RuleResult("심의", "취득 기준(5천만원 초과)에 해당합니다.", trace)
-        return RuleResult("심의 비대상", "취득 기준에 해당하지 않습니다.", trace)
+    if item.transaction is not None:
+        return _evaluate_transaction(item, answers, config, trace)
 
-    if selected_rule_item == "공유재산의 처분":
-        trace.append(
-            {
-                "step_key": "D2",
-                "prompt": "처분 수치 판정",
-                "decision": "수치 판정",
-                "snapshot": {
-                    "amount_won": amount_won,
-                    "area_sqm": area_sqm,
-                    "disposal_amount_threshold": disposal_amount_threshold,
-                    "disposal_area_threshold": disposal_area_threshold,
-                    "seosan_private_sale_threshold": private_sale_threshold,
-                },
-            }
-        )
-        if amount_won >= disposal_amount_threshold or area_sqm >= disposal_area_threshold:
-            return RuleResult("심의 + 관리계획 수립", "처분 기준(10억원 이상 또는 2,000㎡ 이상)에 해당합니다.", trace)
-        if amount_won > private_sale_threshold:
-            return RuleResult("심의", "처분 기준(5천만원 초과)에 해당합니다.", trace)
-        return RuleResult("심의 비대상", "처분 기준에 해당하지 않습니다.", trace)
-
-    mapped = LABEL_TO_ITEM.get(selected_rule_item)
-    if mapped is None:
-        trace.append(
-            {
-                "step_key": "D2",
-                "prompt": "원문 항목 해석",
-                "decision": "매핑 없음",
-                "snapshot": {"selected_rule_item": selected_rule_item},
-            }
-        )
-        return RuleResult("심의 비대상", "원문 항목 매핑이 없어 심의 비대상으로 처리합니다.", trace)
-
-    final_decision = decision_for_group(mapped.group)
+    final_decision = decision_for_group(item.group)
     trace.append(
         {
             "step_key": "D2",
-            "prompt": "원문 항목 해석",
-            "decision": mapped.group,
-            "snapshot": {
-                "selected_rule_item": selected_rule_item,
-                "resolved_group": mapped.group,
-            },
+            "prompt": "사례 유형 해석",
+            "decision": final_decision,
+            "snapshot": {"selected_rule_item": item.label, "resolved_group": item.group},
         }
     )
 
     reason_map = {
-        "심의 + 관리계획 변경 수립": "원문 항목이 관리계획 변경 수립 대상에 해당합니다.",
-        "심의 + 관리계획 수립": "원문 항목이 관리계획 수립 대상에 해당합니다.",
-        "심의": "원문 항목이 심의 대상에 해당합니다.",
+        "심의 + 관리계획 변경 수립": "사례 유형이 관리계획 변경 수립 대상에 해당합니다.",
+        "심의 + 관리계획 수립": "사례 유형이 관리계획 수립 대상에 해당합니다.",
+        "심의": "사례 유형이 심의 대상에 해당합니다.",
     }
     return RuleResult(final_decision, reason_map[final_decision], trace)

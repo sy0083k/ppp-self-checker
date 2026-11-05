@@ -1,5 +1,6 @@
 from app.main import _serialize_exception_reason_options, _serialize_source_rule_items
 from app.rule_catalog import SourceRuleItem
+from app.rule_catalog_loader import CatalogExceptionOption
 
 
 def test_serialize_source_rule_items_keeps_input_order() -> None:
@@ -28,9 +29,9 @@ def test_serialize_source_rule_items_keeps_input_order() -> None:
 
 def test_serialize_exception_reason_options_keeps_input_order() -> None:
     items = [
-        ("beta", "Beta"),
-        ("alpha", "Alpha"),
-        ("gamma", "Gamma"),
+        CatalogExceptionOption("beta", "Beta"),
+        CatalogExceptionOption("alpha", "Alpha"),
+        CatalogExceptionOption("gamma", "Gamma"),
     ]
 
     serialized = _serialize_exception_reason_options(items)

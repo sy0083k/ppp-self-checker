@@ -1,4 +1,7 @@
-from app.rules import evaluate_answers
+import pytest
+
+from app.rule_catalog import SAMPLE_CASES
+from app.rules import RuleInputError, evaluate_answers
 
 
 def test_exception_applies_for_property_related_item() -> None:
@@ -112,15 +115,83 @@ def test_plan_change_item() -> None:
     assert result.final_decision == "심의 + 관리계획 변경 수립"
 
 
-def test_unknown_item_is_non_target() -> None:
+def test_unknown_item_is_rejected() -> None:
+    with pytest.raises(RuleInputError, match="등록되지 않은 사례 유형"):
+        evaluate_answers({"selected_rule_item": "알 수 없는 항목"}, {})
+
+
+def test_missing_item_is_rejected() -> None:
+    with pytest.raises(RuleInputError, match="사례 유형을 선택"):
+        evaluate_answers({}, {})
+
+
+@pytest.mark.parametrize("answers", [{}, {"amount_won": 0, "area_sqm": 0}, {"amount_won": None}])
+def test_transaction_without_numbers_is_rejected(answers: dict) -> None:
+    with pytest.raises(RuleInputError, match="하나 이상을 입력"):
+        evaluate_answers({"selected_rule_item": "공유재산의 취득", **answers}, {})
+
+
+@pytest.mark.parametrize("value", ["abc", "1,500,000,000", True, -5, float("inf"), float("nan")])
+def test_invalid_number_is_rejected(value: object) -> None:
+    with pytest.raises(RuleInputError):
+        evaluate_answers({"selected_rule_item": "공유재산의 취득", "amount_won": value}, {})
+
+
+def test_unknown_exception_code_is_rejected() -> None:
+    with pytest.raises(RuleInputError, match="등록되지 않은 예외 사유"):
+        evaluate_answers(
+            {"selected_rule_item": "공유재산의 취득", "amount_won": 2_000_000_000, "exception_reason_code": "made_up"},
+            {},
+        )
+
+
+@pytest.mark.parametrize(
+    ("item", "code"),
+    [
+        ("공유재산의 처분", "tax_payment_in_kind"),
+        ("공유재산의 처분", "same_purpose_scale_replacement"),
+        ("공유재산의 취득", "factory_site_sale_sme"),
+        ("공유재산의 취득", "urban_renewal_free_grant"),
+    ],
+)
+def test_exception_for_other_transaction_is_rejected(item: str, code: str) -> None:
+    with pytest.raises(RuleInputError, match="적용할 수 없습니다"):
+        evaluate_answers(
+            {"selected_rule_item": item, "amount_won": 2_000_000_000, "exception_reason_code": code},
+            {},
+        )
+
+
+def test_reason_text_follows_configured_thresholds() -> None:
+    result = evaluate_answers(
+        {"selected_rule_item": "공유재산의 취득", "amount_won": 2_000_000_000},
+        {"acquisition_amount_threshold": 2_000_000_000, "acquisition_area_threshold": 6000},
+    )
+    assert result.final_reason == "취득 기준(20억원 이상 또는 6,000㎡ 이상)에 해당합니다."
+
+
+def test_amount_equal_to_deliberation_threshold_is_not_deliberation() -> None:
+    result = evaluate_answers({"selected_rule_item": "공유재산의 취득", "amount_won": 50_000_000}, {})
+    assert result.final_decision == "심의 비대상"
+
+
+def test_trace_records_korean_decision_for_print() -> None:
+    result = evaluate_answers({"selected_rule_item": "공유재산의 취득", "amount_won": 60_000_000}, {})
+    assert [step["decision"] for step in result.trace] == ["예외 미적용", "심의"]
+
+
+@pytest.mark.parametrize("sample", SAMPLE_CASES, ids=lambda sample: sample.title)
+def test_sample_cases_produce_expected_decision(sample) -> None:
     result = evaluate_answers(
         {
-            "selected_rule_item": "알 수 없는 항목",
-            "exception_reason_code": "none",
+            "selected_rule_item": sample.rule_item,
+            "exception_reason_code": sample.exception_reason_code,
+            "amount_won": sample.amount_won,
+            "area_sqm": sample.area_sqm,
         },
         {},
     )
-    assert result.final_decision == "심의 비대상"
+    assert result.final_decision == sample.expected_decision
 
 
 def test_acquisition_amount_threshold_override_changes_decision() -> None:
@@ -136,7 +207,7 @@ def test_acquisition_amount_threshold_override_changes_decision() -> None:
             "disposal_amount_threshold": 1_000_000_000,
             "acquisition_area_threshold": 1000,
             "disposal_area_threshold": 2000,
-            "seosan_private_sale_threshold": 50_000_000,
+            "deliberation_amount_threshold": 50_000_000,
         },
     )
     assert result.final_decision == "심의 + 관리계획 수립"
@@ -155,7 +226,7 @@ def test_disposal_area_threshold_override_changes_decision() -> None:
             "disposal_amount_threshold": 1_000_000_000,
             "acquisition_area_threshold": 1000,
             "disposal_area_threshold": 1500,
-            "seosan_private_sale_threshold": 50_000_000,
+            "deliberation_amount_threshold": 50_000_000,
         },
     )
     assert result.final_decision == "심의 + 관리계획 수립"
@@ -174,7 +245,7 @@ def test_disposal_amount_threshold_override_changes_decision() -> None:
             "disposal_amount_threshold": 100_000_000,
             "acquisition_area_threshold": 1000,
             "disposal_area_threshold": 2000,
-            "seosan_private_sale_threshold": 50_000_000,
+            "deliberation_amount_threshold": 50_000_000,
         },
     )
     assert result.final_decision == "심의 + 관리계획 수립"
@@ -193,7 +264,7 @@ def test_private_sale_threshold_override_changes_decision() -> None:
             "disposal_amount_threshold": 1_000_000_000,
             "acquisition_area_threshold": 1000,
             "disposal_area_threshold": 2000,
-            "seosan_private_sale_threshold": 10_000_000,
+            "deliberation_amount_threshold": 10_000_000,
         },
     )
     assert result.final_decision == "심의"
@@ -212,7 +283,7 @@ def test_invalid_config_values_fall_back_to_defaults() -> None:
             "disposal_amount_threshold": None,
             "acquisition_area_threshold": -1,
             "disposal_area_threshold": None,
-            "seosan_private_sale_threshold": 0,
+            "deliberation_amount_threshold": 0,
         },
     )
     assert result.final_decision == "심의 비대상"

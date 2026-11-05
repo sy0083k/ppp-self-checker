@@ -18,7 +18,7 @@ thresholds:
   disposal_amount_threshold: 1000000000
   acquisition_area_threshold: 1000
   disposal_area_threshold: 2000
-  seosan_private_sale_threshold: 50000000
+  deliberation_amount_threshold: 50000000
 source_rule_items:
 {source_rule_items}
 exception_reason_options:
@@ -46,7 +46,11 @@ def test_load_catalog_success(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -
     assert catalog.municipality_code == "SEOSAN"
     assert catalog.source_rule_items[0].group == "deliberation"
     assert catalog.source_rule_items[0].laws == ["공유재산 및 물품 관리법 제16조"]
-    assert catalog.exception_reason_options[0] == ("none", "해당 없음")
+    assert catalog.exception_reason_options[0].code == "none"
+    assert catalog.exception_reason_options[0].label == "해당 없음"
+    assert catalog.exception_reason_options[0].applies_to == ("acquisition", "disposal")
+    assert len(catalog.rule_version) == 12
+    assert catalog.municipality_name == "SEOSAN"
 
 
 def test_load_catalog_rejects_invalid_group(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -100,7 +104,7 @@ thresholds:
   disposal_amount_threshold: 1000000000
   acquisition_area_threshold: 1000
   disposal_area_threshold: 2000
-  seosan_private_sale_threshold: 50000000
+  deliberation_amount_threshold: 50000000
 exception_reason_options:
   - code: none
     label: 해당 없음
@@ -123,7 +127,7 @@ thresholds:
   disposal_amount_threshold: 1000000000
   acquisition_area_threshold: 1000
   disposal_area_threshold: 2000
-  seosan_private_sale_threshold: 50000000
+  deliberation_amount_threshold: 50000000
 source_rule_items:
   - label: 공유재산의 취득
     group: deliberation
@@ -153,7 +157,7 @@ thresholds:
   disposal_amount_threshold: 1000000000
   acquisition_area_threshold: 1000
   disposal_area_threshold: 2000
-  seosan_private_sale_threshold: 50000000
+  deliberation_amount_threshold: 50000000
 source_rule_items:
   - label: 공유재산의 취득
     group: deliberation
@@ -210,7 +214,7 @@ thresholds:
   disposal_amount_threshold: 1000000000
   acquisition_area_threshold: 1000
   disposal_area_threshold: 2000
-  seosan_private_sale_threshold: 50000000
+  deliberation_amount_threshold: 50000000
 source_rule_items:
   - label: 공유재산의 취득
     group: deliberation
@@ -258,3 +262,53 @@ def test_load_catalog_rejects_empty_laws(monkeypatch: pytest.MonkeyPatch, tmp_pa
 
     with pytest.raises(ValueError, match="laws"):
         loader.load_catalog("SEOSAN")
+
+
+_ITEM = """
+  - label: 공유재산의 취득
+    group: deliberation
+    transaction: acquisition
+    laws:
+      - 법령
+""".rstrip()
+
+
+def test_load_catalog_rejects_unknown_transaction(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    _write_catalog(tmp_path / "SEOSAN.yaml", _base_yaml(_ITEM.replace("acquisition", "lease")))
+    monkeypatch.setattr(loader, "CATALOGS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match="transaction"):
+        loader.load_catalog("SEOSAN")
+
+
+def test_load_catalog_requires_applies_to_for_exception(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    body = _base_yaml(_ITEM) + "\n  - code: court\n    label: 판결\n"
+    _write_catalog(tmp_path / "SEOSAN.yaml", body)
+    monkeypatch.setattr(loader, "CATALOGS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match="applies_to"):
+        loader.load_catalog("SEOSAN")
+
+
+def test_load_catalog_rejects_sample_with_unknown_item(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    body = _base_yaml(_ITEM) + """
+sample_cases:
+  - title: 예시
+    rule_item: 없는 항목
+    expected_decision: 심의
+"""
+    _write_catalog(tmp_path / "SEOSAN.yaml", body)
+    monkeypatch.setattr(loader, "CATALOGS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match="rule_item"):
+        loader.load_catalog("SEOSAN")
+
+
+def test_seosan_catalog_marks_transactions_and_exception_scope() -> None:
+    catalog = loader.load_catalog("SEOSAN")
+
+    transactions = {item.label: item.transaction for item in catalog.source_rule_items if item.transaction}
+    assert transactions == {"공유재산의 취득": "acquisition", "공유재산의 처분": "disposal"}
+    scope = {option.code: option.applies_to for option in catalog.exception_reason_options}
+    assert scope["tax_payment_in_kind"] == ("acquisition",)
+    assert scope["factory_site_sale_sme"] == ("disposal",)

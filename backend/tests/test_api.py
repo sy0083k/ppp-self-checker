@@ -3,13 +3,13 @@ import tempfile
 
 from fastapi.testclient import TestClient
 
-from app.main import create_app
+from helpers import make_app
 
 
 def test_api_flow() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "test_api.db"
-        app = create_app(f"sqlite+pysqlite:///{db_path}")
+        app = make_app(f"sqlite+pysqlite:///{db_path}")
         client = TestClient(app)
 
         created = client.post(
@@ -79,4 +79,5 @@ def test_api_flow() -> None:
         assert exception_reason_options_body[0] == {
             "code": "none",
             "label": "해당 없음",
+            "applies_to": ["acquisition", "disposal"],
         }

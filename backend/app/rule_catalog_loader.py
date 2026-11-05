@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +9,14 @@ import yaml
 
 CATALOG_SCHEMA_VERSION = 1
 ALLOWED_GROUPS = {"deliberation", "plan_setup", "plan_change"}
+ALLOWED_TRANSACTIONS = ("acquisition", "disposal")
+ALLOWED_DECISIONS = {
+    "심의/관리계획 제외",
+    "심의 + 관리계획 변경 수립",
+    "심의 + 관리계획 수립",
+    "심의",
+    "심의 비대상",
+}
 CATALOGS_DIR = Path(__file__).resolve().parent.parent / "rules" / "catalogs"
 
 
@@ -16,14 +25,35 @@ class CatalogRuleItem:
     label: str
     group: str
     laws: list[str]
+    transaction: str | None = None
+
+
+@dataclass(frozen=True)
+class CatalogExceptionOption:
+    code: str
+    label: str
+    applies_to: tuple[str, ...] = ALLOWED_TRANSACTIONS
+
+
+@dataclass(frozen=True)
+class CatalogSampleCase:
+    title: str
+    rule_item: str
+    exception_reason_code: str
+    amount_won: float
+    area_sqm: float
+    expected_decision: str
 
 
 @dataclass(frozen=True)
 class CatalogData:
     municipality_code: str
+    municipality_name: str
+    rule_version: str
     thresholds: dict[str, float]
     source_rule_items: list[CatalogRuleItem]
-    exception_reason_options: list[tuple[str, str]]
+    exception_reason_options: list[CatalogExceptionOption]
+    sample_cases: list[CatalogSampleCase]
 
 
 def load_catalog(municipality_code: str) -> CatalogData:
@@ -35,8 +65,8 @@ def load_catalog(municipality_code: str) -> CatalogData:
     if not path.exists():
         raise ValueError(f"Catalog validation failed: {path} does not exist.")
 
-    with path.open("r", encoding="utf-8") as handle:
-        parsed = yaml.safe_load(handle)
+    raw = path.read_bytes()
+    parsed = yaml.safe_load(raw.decode("utf-8"))
 
     if not isinstance(parsed, dict):
         raise ValueError(f"Catalog validation failed: {path}: root must be a mapping.")
@@ -51,12 +81,20 @@ def load_catalog(municipality_code: str) -> CatalogData:
     source_rule_items = _validate_source_rule_items(parsed, path)
     exception_reason_options = _validate_exception_reason_options(parsed, path)
     thresholds = _validate_thresholds(parsed, path)
+    sample_cases = _validate_sample_cases(parsed, path, source_rule_items, exception_reason_options)
+
+    municipality_name = parsed.get("municipality_name", file_code)
+    if not isinstance(municipality_name, str) or not municipality_name.strip():
+        raise ValueError(f"Catalog validation failed: {path}: municipality_name must be a non-empty string.")
 
     return CatalogData(
         municipality_code=file_code,
+        municipality_name=municipality_name.strip(),
+        rule_version=sha256(raw).hexdigest()[:12],
         thresholds=thresholds,
         source_rule_items=source_rule_items,
         exception_reason_options=exception_reason_options,
+        sample_cases=sample_cases,
     )
 
 
@@ -112,17 +150,25 @@ def _validate_source_rule_items(parsed: dict[str, Any], path: Path) -> list[Cata
                 )
             laws.append(law.strip())
 
-        result.append(CatalogRuleItem(label=label, group=group, laws=laws))
+        transaction = item.get("transaction")
+        if transaction is not None and transaction not in ALLOWED_TRANSACTIONS:
+            allowed = ", ".join(ALLOWED_TRANSACTIONS)
+            raise ValueError(
+                f"Catalog validation failed: {path}: source_rule_items[{index}].transaction "
+                f"must be one of [{allowed}], got '{transaction}'."
+            )
+
+        result.append(CatalogRuleItem(label=label, group=group, laws=laws, transaction=transaction))
 
     return result
 
 
-def _validate_exception_reason_options(parsed: dict[str, Any], path: Path) -> list[tuple[str, str]]:
+def _validate_exception_reason_options(parsed: dict[str, Any], path: Path) -> list[CatalogExceptionOption]:
     value = parsed.get("exception_reason_options")
     if not isinstance(value, list):
         raise ValueError(f"Catalog validation failed: {path}: exception_reason_options must be a list.")
 
-    result: list[tuple[str, str]] = []
+    result: list[CatalogExceptionOption] = []
     codes: set[str] = set()
     for index, item in enumerate(value):
         if not isinstance(item, dict):
@@ -137,9 +183,72 @@ def _validate_exception_reason_options(parsed: dict[str, Any], path: Path) -> li
                 f"Catalog validation failed: {path}: duplicated exception_reason_options code '{code}'."
             )
         codes.add(code)
-        result.append((code, label))
+        applies_to = _validate_applies_to(item, code, path, index)
+        result.append(CatalogExceptionOption(code=code, label=label, applies_to=applies_to))
 
     return result
+
+
+def _validate_applies_to(item: dict[str, Any], code: str, path: Path, index: int) -> tuple[str, ...]:
+    if code == "none":
+        return ALLOWED_TRANSACTIONS
+
+    value = item.get("applies_to")
+    if (
+        not isinstance(value, list)
+        or not value
+        or any(entry not in ALLOWED_TRANSACTIONS for entry in value)
+    ):
+        allowed = ", ".join(ALLOWED_TRANSACTIONS)
+        raise ValueError(
+            f"Catalog validation failed: {path}: exception_reason_options[{index}].applies_to "
+            f"must be a non-empty list from [{allowed}]."
+        )
+    return tuple(value)
+
+
+def _validate_sample_cases(
+    parsed: dict[str, Any],
+    path: Path,
+    items: list[CatalogRuleItem],
+    options: list[CatalogExceptionOption],
+) -> list[CatalogSampleCase]:
+    value = parsed.get("sample_cases", [])
+    if not isinstance(value, list):
+        raise ValueError(f"Catalog validation failed: {path}: sample_cases must be a list.")
+
+    labels = {item.label for item in items}
+    codes = {option.code for option in options}
+    result: list[CatalogSampleCase] = []
+    for index, item in enumerate(value):
+        prefix = f"sample_cases[{index}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"Catalog validation failed: {path}: {prefix} must be a mapping.")
+
+        title = _require_non_empty_str(item, "title", path, prefix)
+        rule_item = _require_non_empty_str(item, "rule_item", path, prefix)
+        if rule_item not in labels:
+            raise ValueError(f"Catalog validation failed: {path}: {prefix}.rule_item is not a known label.")
+        code = str(item.get("exception_reason_code", "none"))
+        if code not in codes:
+            raise ValueError(f"Catalog validation failed: {path}: {prefix}.exception_reason_code is unknown.")
+        expected = _require_non_empty_str(item, "expected_decision", path, prefix)
+        if expected not in ALLOWED_DECISIONS:
+            raise ValueError(f"Catalog validation failed: {path}: {prefix}.expected_decision is unknown.")
+
+        result.append(
+            CatalogSampleCase(
+                title=title,
+                rule_item=rule_item,
+                exception_reason_code=code,
+                amount_won=float(item.get("amount_won", 0)),
+                area_sqm=float(item.get("area_sqm", 0)),
+                expected_decision=expected,
+            )
+        )
+
+    return result
+
 
 def _validate_thresholds(parsed: dict[str, Any], path: Path) -> dict[str, float]:
     value = parsed.get("thresholds")
@@ -151,7 +260,7 @@ def _validate_thresholds(parsed: dict[str, Any], path: Path) -> dict[str, float]
         "disposal_amount_threshold",
         "acquisition_area_threshold",
         "disposal_area_threshold",
-        "seosan_private_sale_threshold",
+        "deliberation_amount_threshold",
     )
 
     result: dict[str, float] = {}

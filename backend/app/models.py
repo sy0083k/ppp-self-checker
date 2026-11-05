@@ -70,6 +70,24 @@ class DiagnosisTrace(Base):
     diagnosis_case: Mapped[DiagnosisCase] = relationship(back_populates="traces")
 
 
+class DiagnosisEvaluation(Base):
+    """판정 1회분의 입력과 결과를 덮어쓰지 않고 쌓는 감사 이력."""
+
+    __tablename__ = "diagnosis_evaluation"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    case_id: Mapped[str] = mapped_column(ForeignKey("diagnosis_case.id", ondelete="CASCADE"), nullable=False)
+    sequence: Mapped[int] = mapped_column(nullable=False)
+    final_decision: Mapped[str] = mapped_column(String(40), nullable=False)
+    final_reason: Mapped[str] = mapped_column(Text, nullable=False)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    traces: Mapped[list[dict[str, Any]]] = mapped_column(JSON, nullable=False)
+    rule_version: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("case_id", "sequence", name="uq_case_evaluation_sequence"),)
+
+
 class RuleProfile(Base):
     __tablename__ = "rule_profile"
 
