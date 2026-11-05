@@ -96,7 +96,7 @@ pytest -q backend/tests
   - `municipality_code`
   - `thresholds` (`acquisition_amount_threshold`, `disposal_amount_threshold`, `acquisition_area_threshold`, `disposal_area_threshold`, `deliberation_amount_threshold`)
   - `source_rule_items` (`label`, `group`, `laws`, 취득·처분 항목은 `transaction`)
-  - `exception_reason_options` (`code`, `label`, `none` 외에는 `applies_to`)
+  - `exception_reason_options` (`code`, `label`, `none` 외에는 `applies_to`). 선택 필드 `effect`는 `exclude_all`(기본, 관리계획 제외·심의 생략 가능) 또는 `skip_deliberation`(심의만 생략 가능)
 - 선택 필드: `municipality_name`, `sample_cases`(예시 사례, 기대 결정을 테스트로 검증)
 - `group` 허용값: `deliberation`, `plan_setup`, `plan_change`
 - 앱 시작 시 활성 규칙 프로파일의 임계값(`config`)은 YAML `thresholds` 값으로 동기화됩니다.

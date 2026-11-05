@@ -11,6 +11,7 @@ from .rule_catalog import (
     SourceRuleItem,
     decision_for_group,
 )
+from .rule_catalog_loader import CatalogExceptionOption
 
 TRANSACTION_LABELS = {"acquisition": "취득", "disposal": "처분"}
 
@@ -65,10 +66,10 @@ def _format_won(value: float) -> str:
     return f"{value:,.0f}원"
 
 
-def _resolve_exception(item: SourceRuleItem, answers: dict[str, Any]) -> str:
-    """취득·처분 항목의 예외 코드를 검증해 돌려준다. 그 외 항목은 예외를 적용하지 않는다."""
+def _resolve_exception(item: SourceRuleItem, answers: dict[str, Any]) -> CatalogExceptionOption | None:
+    """취득·처분 항목의 예외 사유를 검증해 돌려준다. 해당 없음이거나 그 외 항목이면 None이다."""
     if item.transaction is None:
-        return "none"
+        return None
 
     code = answers.get("exception_reason_code") or "none"
     option = CODE_TO_EXCEPTION.get(code) if isinstance(code, str) else None
@@ -77,7 +78,7 @@ def _resolve_exception(item: SourceRuleItem, answers: dict[str, Any]) -> str:
     if item.transaction not in option.applies_to:
         label = TRANSACTION_LABELS[item.transaction]
         raise RuleInputError(f"선택한 예외 사유는 {label}에 적용할 수 없습니다: {option.label}")
-    return option.code
+    return None if option.code == "none" else option
 
 
 def _evaluate_transaction(
@@ -85,6 +86,7 @@ def _evaluate_transaction(
     answers: dict[str, Any],
     config: dict[str, Any],
     trace: list[dict[str, Any]],
+    deliberation_skip: CatalogExceptionOption | None,
 ) -> RuleResult:
     transaction = item.transaction
     assert transaction is not None
@@ -105,12 +107,20 @@ def _evaluate_transaction(
             f"{label} 기준({_format_won(amount_threshold)} 이상 또는 "
             f"{area_threshold:,.0f}㎡ 이상)에 해당합니다."
         )
+        if deliberation_skip is not None:
+            reason += " 관리계획 대상이므로 선택한 심의 생략 사유는 적용되지 않습니다."
+    elif amount_won > deliberation_threshold and deliberation_skip is not None:
+        decision = "심의 비대상"
+        reason = f"선택한 사유에 따라 심의를 생략할 수 있습니다: {deliberation_skip.label}"
     elif amount_won > deliberation_threshold:
         decision = "심의"
         reason = f"{label} 기준({_format_won(deliberation_threshold)} 초과)에 해당합니다."
     else:
         decision = "심의 비대상"
-        reason = f"{label} 기준에 해당하지 않습니다."
+        reason = (
+            f"{label} 기준가격이 {_format_won(deliberation_threshold)} 이하이고 "
+            "관리계획 기준에 해당하지 않아 심의를 생략할 수 있습니다."
+        )
 
     trace.append(
         {
@@ -138,27 +148,32 @@ def evaluate_answers(answers: dict[str, Any], config: dict[str, Any]) -> RuleRes
     if item is None:
         raise RuleInputError("등록되지 않은 사례 유형입니다.")
 
-    exception_code = _resolve_exception(item, answers)
-    exception_applied = exception_code != "none"
+    exception = _resolve_exception(item, answers)
+    excluded = exception is not None and exception.effect == "exclude_all"
+    deliberation_skip = exception if exception is not None and not excluded else None
 
     trace: list[dict[str, Any]] = [
         {
             "step_key": "D1",
             "prompt": "예외 적용 여부",
-            "decision": "예외 적용" if exception_applied else "예외 미적용",
+            "decision": "예외 적용" if excluded else "심의 생략 사유 선택" if deliberation_skip else "예외 미적용",
             "snapshot": {
                 "selected_rule_item": item.label,
                 "transaction": item.transaction,
-                "exception_reason_code": exception_code,
+                "exception_reason_code": exception.code if exception else "none",
             },
         }
     ]
 
-    if exception_applied:
-        return RuleResult("심의/관리계획 제외", "예외 사유가 적용되어 심의/관리계획 대상에서 제외됩니다.", trace)
+    if excluded:
+        return RuleResult(
+            "심의/관리계획 제외",
+            "예외 사유에 해당하여 관리계획 대상에서 제외되고 심의를 생략할 수 있습니다.",
+            trace,
+        )
 
     if item.transaction is not None:
-        return _evaluate_transaction(item, answers, config, trace)
+        return _evaluate_transaction(item, answers, config, trace, deliberation_skip)
 
     final_decision = decision_for_group(item.group)
     trace.append(

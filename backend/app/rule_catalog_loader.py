@@ -10,6 +10,8 @@ import yaml
 CATALOG_SCHEMA_VERSION = 1
 ALLOWED_GROUPS = {"deliberation", "plan_setup", "plan_change"}
 ALLOWED_TRANSACTIONS = ("acquisition", "disposal")
+# exclude_all: 관리계획에서 제외되고 심의도 생략 가능. skip_deliberation: 심의만 생략 가능.
+ALLOWED_EXCEPTION_EFFECTS = ("exclude_all", "skip_deliberation")
 ALLOWED_DECISIONS = {
     "심의/관리계획 제외",
     "심의 + 관리계획 변경 수립",
@@ -33,6 +35,7 @@ class CatalogExceptionOption:
     code: str
     label: str
     applies_to: tuple[str, ...] = ALLOWED_TRANSACTIONS
+    effect: str = "exclude_all"
 
 
 @dataclass(frozen=True)
@@ -184,7 +187,14 @@ def _validate_exception_reason_options(parsed: dict[str, Any], path: Path) -> li
             )
         codes.add(code)
         applies_to = _validate_applies_to(item, code, path, index)
-        result.append(CatalogExceptionOption(code=code, label=label, applies_to=applies_to))
+        effect = item.get("effect", "exclude_all")
+        if effect not in ALLOWED_EXCEPTION_EFFECTS:
+            allowed = ", ".join(ALLOWED_EXCEPTION_EFFECTS)
+            raise ValueError(
+                f"Catalog validation failed: {path}: exception_reason_options[{index}].effect "
+                f"must be one of [{allowed}], got '{effect}'."
+            )
+        result.append(CatalogExceptionOption(code=code, label=label, applies_to=applies_to, effect=effect))
 
     return result
 

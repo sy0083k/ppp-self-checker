@@ -180,6 +180,54 @@ def test_trace_records_korean_decision_for_print() -> None:
     assert [step["decision"] for step in result.trace] == ["예외 미적용", "심의"]
 
 
+def test_amount_at_or_below_deliberation_threshold_can_skip_deliberation() -> None:
+    result = evaluate_answers({"selected_rule_item": "공유재산의 처분", "amount_won": 50_000_000, "area_sqm": 10}, {})
+    assert result.final_decision == "심의 비대상"
+    assert "심의를 생략할 수 있습니다" in result.final_reason
+
+
+def test_cheap_land_over_area_threshold_still_needs_plan() -> None:
+    result = evaluate_answers({"selected_rule_item": "공유재산의 취득", "amount_won": 40_000_000, "area_sqm": 1000}, {})
+    assert result.final_decision == "심의 + 관리계획 수립"
+
+
+def test_minimum_lot_skips_deliberation_when_not_plan_target() -> None:
+    result = evaluate_answers(
+        {
+            "selected_rule_item": "공유재산의 처분",
+            "amount_won": 80_000_000,
+            "area_sqm": 50,
+            "exception_reason_code": "below_minimum_lot_area",
+        },
+        {},
+    )
+    assert result.final_decision == "심의 비대상"
+    assert "최소 분할면적" in result.final_reason
+    assert result.trace[0]["decision"] == "심의 생략 사유 선택"
+
+
+def test_minimum_lot_does_not_remove_plan_requirement() -> None:
+    result = evaluate_answers(
+        {
+            "selected_rule_item": "공유재산의 취득",
+            "amount_won": 1_000_000_000,
+            "area_sqm": 50,
+            "exception_reason_code": "below_minimum_lot_area",
+        },
+        {},
+    )
+    assert result.final_decision == "심의 + 관리계획 수립"
+    assert "적용되지 않습니다" in result.final_reason
+
+
+def test_minimum_lot_still_requires_numbers() -> None:
+    with pytest.raises(RuleInputError, match="하나 이상을 입력"):
+        evaluate_answers(
+            {"selected_rule_item": "공유재산의 취득", "exception_reason_code": "below_minimum_lot_area"},
+            {},
+        )
+
+
 @pytest.mark.parametrize("sample", SAMPLE_CASES, ids=lambda sample: sample.title)
 def test_sample_cases_produce_expected_decision(sample) -> None:
     result = evaluate_answers(

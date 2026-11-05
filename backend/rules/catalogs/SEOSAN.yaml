@@ -13,14 +13,24 @@ source_rule_items:
     transaction: "acquisition"
     laws:
       - "공유재산 및 물품 관리법 제16조제2항제6호"
-      - "서산시 공유재산 관리 조례 제5조제1항제1호"      
+      - "서산시 공유재산 관리 조례 제5조제1항제1호"
+      - "서산시 공유재산 관리 조례 제5조제2항(심의 생략)"
+      - "서산시 공유재산 관리 조례 제12조제3항(관리계획 대상)"
   - label: "공유재산의 처분"
     group: "deliberation"
     transaction: "disposal"
     laws:
       - "공유재산 및 물품 관리법 제16조제2항제6호"
-      - "서산시 공유재산 관리 조례 제5조제1항제1호"   
+      - "서산시 공유재산 관리 조례 제5조제1항제1호"
+      - "서산시 공유재산 관리 조례 제5조제2항(심의 생략)"
+      - "서산시 공유재산 관리 조례 제12조제3항(관리계획 대상)"
   - label: "행정재산의 관리위탁 기간의 갱신"
+    group: "deliberation"
+    laws:
+      - "공유재산 및 물품 관리법 제16조제2항제6호"
+      - "서산시 공유재산 관리 조례 제5조제1항제5호"
+      - "서산시 공유재산 관리 조례 제22조의2제3항"
+  - label: "그 밖에 재산관리관이 중요하다고 인정하는 공유재산 사항"
     group: "deliberation"
     laws:
       - "공유재산 및 물품 관리법 제16조제2항제6호"
@@ -30,6 +40,7 @@ source_rule_items:
     laws:
       - "공유재산 및 물품 관리법 제16조제2항제1호"
       - "공유재산 및 물품 관리법 시행령 제7조"
+      - "서산시 공유재산 관리 조례 제12조"
   - label: "행정재산의 용도변경·폐지"
     group: "deliberation"
     laws:
@@ -49,19 +60,23 @@ source_rule_items:
   - label: "공유재산관리계획 수립 후 사업목적 또는 용도 변경"
     group: "plan_change"
     laws:
-      - "공유재산 및 물품 관리법 시행령 제7조의2"
+      - "공유재산 및 물품 관리법 시행령 제7조제4항"
+      - "서산시 공유재산 관리 조례 제12조제1항"
   - label: "공유재산관리계획 수립 후 취득·처분 대상 공유재산의 위치 변경"
     group: "plan_change"
     laws:
-      - "공유재산 및 물품 관리법 시행령 제7조의2"
+      - "공유재산 및 물품 관리법 시행령 제7조제4항"
+      - "서산시 공유재산 관리 조례 제12조제1항"
   - label: "공유재산관리계획 수립 후 취득·처분할 토지의 면적이 30%를 초과하여 증감"
     group: "plan_change"
     laws:
-      - "공유재산 및 물품 관리법 시행령 제7조의2"
+      - "공유재산 및 물품 관리법 시행령 제7조제4항"
+      - "서산시 공유재산 관리 조례 제12조제1항"
   - label: "공유재산관리계획 수립 후 취득·처분할 토지 또는 건물 등 시설물의 기준가격이 30%를 초과하여 증감"
     group: "plan_change"
     laws:
-      - "공유재산 및 물품 관리법 시행령 제7조의2"
+      - "공유재산 및 물품 관리법 시행령 제7조제4항"
+      - "서산시 공유재산 관리 조례 제12조제1항"
 exception_reason_options:
   - code: "none"
     label: "해당 없음"
@@ -101,6 +116,10 @@ exception_reason_options:
   - code: "same_purpose_scale_replacement"
     label: "공유재산을 종전과 동일한 목적과 규모로 대체하는 재산의 취득"
     applies_to: ["acquisition"]
+  - code: "below_minimum_lot_area"
+    label: "건축법 시행령 제80조에 따른 최소 분할면적에 미달하는 토지의 취득·처분 (심의 생략 사유, 관리계획 기준은 별도 적용)"
+    applies_to: ["acquisition", "disposal"]
+    effect: "skip_deliberation"
 # 심사·교육용 가상 사례. 금액과 면적은 임의 값이며 실제 안건이 아니다.
 # 시작 시 expected_decision을 테스트로 검증한다.
 sample_cases:
@@ -120,6 +139,12 @@ sample_cases:
     amount_won: 1500000000
     area_sqm: 3000
     expected_decision: "심의/관리계획 제외"
+  - title: "최소 분할면적 미달 토지 처분 (심의 생략 가능)"
+    rule_item: "공유재산의 처분"
+    exception_reason_code: "below_minimum_lot_area"
+    amount_won: 80000000
+    area_sqm: 50
+    expected_decision: "심의 비대상"
   - title: "관리계획 수립 후 취득 대상 위치 변경"
     rule_item: "공유재산관리계획 수립 후 취득·처분 대상 공유재산의 위치 변경"
     expected_decision: "심의 + 관리계획 변경 수립"

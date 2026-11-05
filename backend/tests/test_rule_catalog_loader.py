@@ -312,3 +312,24 @@ def test_seosan_catalog_marks_transactions_and_exception_scope() -> None:
     scope = {option.code: option.applies_to for option in catalog.exception_reason_options}
     assert scope["tax_payment_in_kind"] == ("acquisition",)
     assert scope["factory_site_sale_sme"] == ("disposal",)
+
+
+def test_load_catalog_rejects_unknown_exception_effect(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    body = _base_yaml(_ITEM) + "\n  - code: court\n    label: 판결\n    applies_to: [acquisition]\n    effect: wrong\n"
+    _write_catalog(tmp_path / "SEOSAN.yaml", body)
+    monkeypatch.setattr(loader, "CATALOGS_DIR", tmp_path)
+
+    with pytest.raises(ValueError, match="effect"):
+        loader.load_catalog("SEOSAN")
+
+
+def test_seosan_catalog_cites_ordinance_articles() -> None:
+    catalog = loader.load_catalog("SEOSAN")
+    laws = {item.label: item.laws for item in catalog.source_rule_items}
+
+    assert "서산시 공유재산 관리 조례 제5조제1항제5호" in laws["행정재산의 관리위탁 기간의 갱신"]
+    assert "서산시 공유재산 관리 조례 제12조제3항(관리계획 대상)" in laws["공유재산의 취득"]
+    assert catalog.thresholds["disposal_amount_threshold"] == 1_000_000_000
+    effects = {option.code: option.effect for option in catalog.exception_reason_options}
+    assert effects["below_minimum_lot_area"] == "skip_deliberation"
+    assert effects["court_judgment"] == "exclude_all"
