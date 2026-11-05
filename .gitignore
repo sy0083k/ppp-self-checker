@@ -9,8 +9,12 @@ __pycache__/
 
 frontend/node_modules/
 frontend/dist/
+frontend/.venv/
+frontend/tsconfig.tsbuildinfo
 backend/.pytest_cache/
 backend/**/__pycache__/
 
 diagnostic.db
+diagnostic.db-shm
+diagnostic.db-wal
 .DS_Store
